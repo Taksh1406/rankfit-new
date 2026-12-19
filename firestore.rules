@@ -1,0 +1,296 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateStr(d) {
+      return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function userDocExists(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid))
+        || existsAfter(/databases/$(database)/documents/users/$(uid));
+    }
+
+    function isValidTargetProfile(t) {
+      return t is map
+        && t.keys().hasAll(['calories', 'protein', 'carbohydrates', 'fat', 'fiber'])
+        && t.keys().hasOnly(['calories', 'protein', 'carbohydrates', 'fat', 'fiber'])
+        && t.calories is number && t.calories > 0 && t.calories <= 20000
+        && t.protein is number && t.protein > 0 && t.protein <= 1000
+        && t.carbohydrates is number && t.carbohydrates > 0 && t.carbohydrates <= 3000
+        && t.fat is number && t.fat > 0 && t.fat <= 1000
+        && t.fiber is number && t.fiber > 0 && t.fiber <= 500;
+    }
+
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll([
+          'ownerId', 'nutritionGoal', 'nutritionTargets', 'schedule',
+          'stepGoal', 'challengeFrequency', 'challengeCycle', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'sex', 'age', 'h', 'w', 'act', 'goal',
+          'maintenanceEstimateEnabled', 'nutritionGoal', 'nutritionTargets',
+          'nutritionDayOverrides', 'schedule', 'stepGoal', 'stepTrackingStartedOn',
+          'walkingChallenge', 'challengeFrequency', 'challengeStartDate',
+          'challengeCycle', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == uid && data.ownerId == request.auth.uid
+        && (!('name' in data) || (data.name is string && data.name.size() <= 80))
+        && (!('sex' in data) || (data.sex is string && (data.sex == 'm' || data.sex == 'f')))
+        && (!('age' in data) || (data.age is string && data.age.size() <= 8))
+        && (!('h' in data) || (data.h is string && data.h.size() <= 12))
+        && (!('w' in data) || (data.w is string && data.w.size() <= 12))
+        && (!('act' in data) || (data.act is number && data.act >= 1 && data.act <= 3))
+        && (!('goal' in data) || (data.goal is number && data.goal >= -2000 && data.goal <= 2000))
+        && (!('maintenanceEstimateEnabled' in data) || data.maintenanceEstimateEnabled is bool)
+        && data.nutritionGoal is string && data.nutritionGoal in ['maintain-weight', 'muscle-development', 'general-fitness']
+        && data.nutritionTargets is map
+        && data.nutritionTargets.keys().hasAll(['default', 'training', 'rest'])
+        && data.nutritionTargets.keys().hasOnly(['default', 'training', 'rest'])
+        && isValidTargetProfile(data.nutritionTargets.default)
+        && isValidTargetProfile(data.nutritionTargets.training)
+        && isValidTargetProfile(data.nutritionTargets.rest)
+        && (!('nutritionDayOverrides' in data) || (data.nutritionDayOverrides is map && data.nutritionDayOverrides.size() <= 400))
+        && data.schedule is map && data.schedule.size() <= 7
+        && data.stepGoal is number && data.stepGoal >= 1 && data.stepGoal <= 200000
+        && (!('stepTrackingStartedOn' in data) || data.stepTrackingStartedOn == null || isValidDateStr(data.stepTrackingStartedOn))
+        && (!('walkingChallenge' in data) || data.walkingChallenge == null || (
+          data.walkingChallenge is map
+          && data.walkingChallenge.keys().hasAll(['id', 'title', 'metric', 'threshold', 'target', 'rewardXp', 'weekStart', 'selectedOn'])
+          && data.walkingChallenge.keys().hasOnly(['id', 'title', 'metric', 'threshold', 'target', 'rewardXp', 'weekStart', 'selectedOn'])
+          && data.walkingChallenge.id is string && data.walkingChallenge.id.size() <= 64
+          && data.walkingChallenge.title is string && data.walkingChallenge.title.size() <= 120
+          && data.walkingChallenge.metric is string && data.walkingChallenge.metric in ['threshold-days', 'total-steps', 'goal-days']
+          && data.walkingChallenge.threshold is number && data.walkingChallenge.threshold >= 0
+          && data.walkingChallenge.target is number && data.walkingChallenge.target > 0
+          && data.walkingChallenge.rewardXp is number && data.walkingChallenge.rewardXp >= 0 && data.walkingChallenge.rewardXp <= 1000
+          && isValidDateStr(data.walkingChallenge.weekStart)
+          && isValidDateStr(data.walkingChallenge.selectedOn)
+        ))
+        && data.challengeFrequency is number && (data.challengeFrequency == 7 || data.challengeFrequency == 14)
+        && (!('challengeStartDate' in data) || data.challengeStartDate == null || isValidDateStr(data.challengeStartDate))
+        && data.challengeCycle is number && data.challengeCycle >= 0 && data.challengeCycle <= 100000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkoutSet(data, uid) {
+      return data.keys().hasAll(['ownerId', 'd', 'ex', 'w', 'r', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'd', 'ex', 'w', 'r', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == uid && data.ownerId == request.auth.uid
+        && isValidDateStr(data.d)
+        && data.ex is string && data.ex.size() >= 1 && data.ex.size() <= 80
+        && data.w is number && data.w >= 0 && data.w <= 2000
+        && data.r is int && data.r >= 1 && data.r <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMealEntry(data, uid) {
+      return data.keys().hasAll(['ownerId', 'd', 'name', 'kcal', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'd', 'name', 'kcal', 'category', 'servingQuantity',
+          'servingUnit', 'protein', 'carbohydrates', 'fat', 'fiber',
+          'estimated', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == uid && data.ownerId == request.auth.uid
+        && isValidDateStr(data.d)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.kcal is number && data.kcal > 0 && data.kcal <= 30000
+        && (!('category' in data) || (data.category is string && data.category in ['breakfast', 'lunch', 'dinner', 'snack']))
+        && (!('servingQuantity' in data) || (data.servingQuantity is number && data.servingQuantity > 0 && data.servingQuantity <= 1000))
+        && (!('servingUnit' in data) || (data.servingUnit is string && data.servingUnit.size() <= 40))
+        && (!('protein' in data) || (data.protein is number && data.protein >= 0 && data.protein <= 2000))
+        && (!('carbohydrates' in data) || (data.carbohydrates is number && data.carbohydrates >= 0 && data.carbohydrates <= 5000))
+        && (!('fat' in data) || (data.fat is number && data.fat >= 0 && data.fat <= 2000))
+        && (!('fiber' in data) || (data.fiber is number && data.fiber >= 0 && data.fiber <= 500))
+        && (!('estimated' in data) || data.estimated is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStepRecord(data, uid, dateId) {
+      return data.keys().hasAll(['ownerId', 'date', 'steps', 'goalAtSync', 'source', 'syncedAt', 'rewardEligible', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'date', 'steps', 'goalAtSync', 'source', 'syncedAt', 'rewardEligible', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == uid && data.ownerId == request.auth.uid
+        && isValidDateStr(data.date) && data.date == dateId
+        && data.steps is int && data.steps >= 0 && data.steps <= 300000
+        && data.goalAtSync is int && data.goalAtSync >= 1 && data.goalAtSync <= 200000
+        && data.source is string && data.source in ['browser-log', 'manual-demo', 'health-connect', 'ios-healthkit']
+        && data.syncedAt is string && data.syncedAt.size() >= 1 && data.syncedAt.size() <= 40
+        && data.rewardEligible is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidXpEvent(data, uid) {
+      return data.keys().hasAll(['ownerId', 'logicalId', 'kind', 'date', 'points', 'label', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'logicalId', 'kind', 'date', 'points', 'label', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == uid && data.ownerId == request.auth.uid
+        && data.logicalId is string && data.logicalId.size() >= 1 && data.logicalId.size() <= 160
+        && data.kind is string && data.kind.size() >= 1 && data.kind.size() <= 32
+        && isValidDateStr(data.date)
+        && data.points is int && data.points >= 0 && data.points <= 5000
+        && data.label is string && data.label.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWeightChallenge(data, uid) {
+      return data.keys().hasAll(['ownerId', 'logicalId', 'ex', 'weight', 'reps', 'startDate', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'logicalId', 'ex', 'weight', 'reps', 'startDate', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == uid && data.ownerId == request.auth.uid
+        && data.logicalId is string && data.logicalId.size() >= 1 && data.logicalId.size() <= 160
+        && data.ex is string && data.ex.size() >= 1 && data.ex.size() <= 80
+        && data.weight is number && data.weight > 0 && data.weight <= 2000
+        && data.reps is int && data.reps >= 1 && data.reps <= 500
+        && isValidDateStr(data.startDate)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{uid} {
+      allow get: if isValidId(uid) && isOwner(uid);
+      allow list: if false;
+      allow create: if isValidId(uid)
+        && isOwner(uid)
+        && isValidUserProfile(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(uid)
+        && isOwner(uid)
+        && isValidUserProfile(incoming(), uid)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'sex', 'age', 'h', 'w', 'act', 'goal',
+          'maintenanceEstimateEnabled', 'nutritionGoal', 'nutritionTargets',
+          'nutritionDayOverrides', 'schedule', 'stepGoal', 'stepTrackingStartedOn',
+          'walkingChallenge', 'challengeFrequency', 'challengeStartDate',
+          'challengeCycle', 'updatedAt'
+        ]);
+      allow delete: if isValidId(uid) && isOwner(uid);
+
+      match /sets/{setId} {
+        allow get: if isValidId(uid) && isValidId(setId) && isOwner(uid) && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(uid) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(uid) && isValidId(setId)
+          && isOwner(uid)
+          && isValidWorkoutSet(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && userDocExists(uid);
+        allow update: if isValidId(uid) && isValidId(setId)
+          && isOwner(uid)
+          && isValidWorkoutSet(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['d', 'ex', 'w', 'r', 'updatedAt']);
+        allow delete: if isValidId(uid) && isValidId(setId) && isOwner(uid) && existing().ownerId == request.auth.uid;
+      }
+
+      match /meals/{mealId} {
+        allow get: if isValidId(uid) && isValidId(mealId) && isOwner(uid) && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(uid) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(uid) && isValidId(mealId)
+          && isOwner(uid)
+          && isValidMealEntry(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && userDocExists(uid);
+        allow update: if isValidId(uid) && isValidId(mealId)
+          && isOwner(uid)
+          && isValidMealEntry(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'd', 'name', 'kcal', 'category', 'servingQuantity', 'servingUnit',
+            'protein', 'carbohydrates', 'fat', 'fiber', 'estimated', 'updatedAt'
+          ]);
+        allow delete: if isValidId(uid) && isValidId(mealId) && isOwner(uid) && existing().ownerId == request.auth.uid;
+      }
+
+      match /stepDays/{date} {
+        allow get: if isValidId(uid) && isValidDateStr(date) && isOwner(uid) && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(uid) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(uid) && isValidDateStr(date)
+          && isOwner(uid)
+          && isValidStepRecord(incoming(), uid, date)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && userDocExists(uid);
+        allow update: if isValidId(uid) && isValidDateStr(date)
+          && isOwner(uid)
+          && isValidStepRecord(incoming(), uid, date)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['steps', 'goalAtSync', 'source', 'syncedAt', 'rewardEligible', 'updatedAt']);
+        allow delete: if isValidId(uid) && isValidDateStr(date) && isOwner(uid) && existing().ownerId == request.auth.uid;
+      }
+
+      match /xpEvents/{eventId} {
+        allow get: if isValidId(uid) && isValidId(eventId) && isOwner(uid) && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(uid) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(uid) && isValidId(eventId)
+          && isOwner(uid)
+          && isValidXpEvent(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && userDocExists(uid);
+        allow update: if false;
+        allow delete: if isValidId(uid) && isValidId(eventId) && isOwner(uid) && existing().ownerId == request.auth.uid;
+      }
+
+      match /challenges/{challengeId} {
+        allow get: if isValidId(uid) && isValidId(challengeId) && isOwner(uid) && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(uid) && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(uid) && isValidId(challengeId)
+          && isOwner(uid)
+          && isValidWeightChallenge(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && userDocExists(uid);
+        allow update: if isValidId(uid) && isValidId(challengeId)
+          && isOwner(uid)
+          && isValidWeightChallenge(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['ex', 'weight', 'reps', 'startDate', 'updatedAt']);
+        allow delete: if isValidId(uid) && isValidId(challengeId) && isOwner(uid) && existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}

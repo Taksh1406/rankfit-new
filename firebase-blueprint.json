@@ -1,0 +1,350 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private owner-scoped RankFit user profile, training schedule, goals, and challenge metadata.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the document owner."
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "sex": {
+          "type": "string",
+          "enum": ["m", "f"]
+        },
+        "age": {
+          "type": "string",
+          "maxLength": 8
+        },
+        "h": {
+          "type": "string",
+          "maxLength": 12
+        },
+        "w": {
+          "type": "string",
+          "maxLength": 12
+        },
+        "act": {
+          "type": "number"
+        },
+        "goal": {
+          "type": "number"
+        },
+        "maintenanceEstimateEnabled": {
+          "type": "boolean"
+        },
+        "nutritionGoal": {
+          "type": "string",
+          "enum": ["maintain-weight", "muscle-development", "general-fitness"]
+        },
+        "nutritionTargets": {
+          "type": "object"
+        },
+        "nutritionDayOverrides": {
+          "type": "object"
+        },
+        "schedule": {
+          "type": "object"
+        },
+        "stepGoal": {
+          "type": "number"
+        },
+        "stepTrackingStartedOn": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "walkingChallenge": {
+          "type": "object"
+        },
+        "challengeFrequency": {
+          "type": "number"
+        },
+        "challengeStartDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "challengeCycle": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "nutritionGoal", "nutritionTargets", "schedule", "stepGoal", "challengeFrequency", "challengeCycle", "createdAt", "updatedAt"]
+    },
+    "WorkoutSet": {
+      "title": "WorkoutSet",
+      "description": "Single logged resistance training set owned by a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "d": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "ex": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "w": {
+          "type": "number"
+        },
+        "r": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "d", "ex", "w", "r", "createdAt", "updatedAt"]
+    },
+    "MealEntry": {
+      "title": "MealEntry",
+      "description": "Single logged meal or snack owned by a user. Optional macros stay omitted when unknown.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "d": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "kcal": {
+          "type": "number"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["breakfast", "lunch", "dinner", "snack"]
+        },
+        "servingQuantity": {
+          "type": "number"
+        },
+        "servingUnit": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "protein": {
+          "type": "number"
+        },
+        "carbohydrates": {
+          "type": "number"
+        },
+        "fat": {
+          "type": "number"
+        },
+        "fiber": {
+          "type": "number"
+        },
+        "estimated": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "d", "name", "kcal", "createdAt", "updatedAt"]
+    },
+    "StepRecord": {
+      "title": "StepRecord",
+      "description": "Daily step count record owned by a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "steps": {
+          "type": "number"
+        },
+        "goalAtSync": {
+          "type": "number"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["browser-log", "manual-demo", "health-connect", "ios-healthkit"]
+        },
+        "syncedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "rewardEligible": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "date", "steps", "goalAtSync", "source", "syncedAt", "rewardEligible", "createdAt", "updatedAt"]
+    },
+    "XpEvent": {
+      "title": "XpEvent",
+      "description": "Immutable earned XP event ledger entry owned by a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "logicalId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "kind": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "points": {
+          "type": "number"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "logicalId", "kind", "date", "points", "label", "createdAt", "updatedAt"]
+    },
+    "WeightChallenge": {
+      "title": "WeightChallenge",
+      "description": "Active progressive overload weight challenge owned by a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "logicalId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "ex": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "weight": {
+          "type": "number"
+        },
+        "reps": {
+          "type": "number"
+        },
+        "startDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "logicalId", "ex", "weight", "reps", "startDate", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private owner-only user profile and settings document."
+    },
+    "/users/{uid}/sets/{setId}": {
+      "schema": { "$ref": "#/entities/WorkoutSet" },
+      "description": "Subcollection of logged workout sets for the user."
+    },
+    "/users/{uid}/meals/{mealId}": {
+      "schema": { "$ref": "#/entities/MealEntry" },
+      "description": "Subcollection of logged meals and snacks for the user."
+    },
+    "/users/{uid}/stepDays/{date}": {
+      "schema": { "$ref": "#/entities/StepRecord" },
+      "description": "Subcollection of daily step records keyed by YYYY-MM-DD."
+    },
+    "/users/{uid}/xpEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/XpEvent" },
+      "description": "Subcollection of earned XP events for the user."
+    },
+    "/users/{uid}/challenges/{challengeId}": {
+      "schema": { "$ref": "#/entities/WeightChallenge" },
+      "description": "Subcollection of active progressive-overload challenges for the user."
+    }
+  }
+}
