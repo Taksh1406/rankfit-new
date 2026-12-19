@@ -8,6 +8,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  where,
   writeBatch,
   type FieldValue,
 } from 'firebase/firestore';
@@ -37,6 +38,19 @@ import {db, handleFirestoreError, OperationType} from './firebase';
 
 const MAX_BATCH_OPS = 400;
 const QUERY_LIMIT = 500;
+const USER_SUBCOLLECTIONS = ['sets', 'meals', 'stepDays', 'xpEvents', 'challenges'] as const;
+type UserSubcollection = (typeof USER_SUBCOLLECTIONS)[number];
+
+async function listOwnedSubcollection(uid: string, sub: UserSubcollection) {
+  const path = `users/${uid}/${sub}`;
+  try {
+    return await getDocs(
+      query(collection(db, 'users', uid, sub), where('ownerId', '==', uid), limit(QUERY_LIMIT))
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
 
 export function toDocId(raw: string): string {
   const cleaned = String(raw || '')
@@ -282,21 +296,26 @@ export async function loadCloudState(uid: string): Promise<{
   onlyDemoData: boolean;
 }> {
   const userPath = `users/${uid}`;
+  let userSnap;
   try {
     const userRef = doc(db, 'users', uid);
-    const userSnap = await getDoc(userRef);
-    if (!userSnap.exists()) {
-      return {exists: false, state: null, hadLegacyDemo: false, onlyDemoData: false};
-    }
+    userSnap = await getDoc(userRef);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, userPath);
+  }
 
-    const userData = userSnap.data();
-    const [setsSnap, mealsSnap, stepsSnap, xpSnap, chalSnap] = await Promise.all([
-      getDocs(query(collection(db, 'users', uid, 'sets'), limit(QUERY_LIMIT))),
-      getDocs(query(collection(db, 'users', uid, 'meals'), limit(QUERY_LIMIT))),
-      getDocs(query(collection(db, 'users', uid, 'stepDays'), limit(QUERY_LIMIT))),
-      getDocs(query(collection(db, 'users', uid, 'xpEvents'), limit(QUERY_LIMIT))),
-      getDocs(query(collection(db, 'users', uid, 'challenges'), limit(QUERY_LIMIT))),
-    ]);
+  if (!userSnap.exists()) {
+    return {exists: false, state: null, hadLegacyDemo: false, onlyDemoData: false};
+  }
+
+  const userData = userSnap.data();
+  const [setsSnap, mealsSnap, stepsSnap, xpSnap, chalSnap] = await Promise.all([
+    listOwnedSubcollection(uid, 'sets'),
+    listOwnedSubcollection(uid, 'meals'),
+    listOwnedSubcollection(uid, 'stepDays'),
+    listOwnedSubcollection(uid, 'xpEvents'),
+    listOwnedSubcollection(uid, 'challenges'),
+  ]);
 
     const sets: WorkoutSet[] = setsSnap.docs.map(d => {
       const data = d.data();
@@ -399,20 +418,16 @@ export async function loadCloudState(uid: string): Promise<{
     const assembled = normalizeState(cleaned);
 
     return {exists: true, state: assembled, hadLegacyDemo, onlyDemoData};
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, userPath);
-  }
 }
 
 export async function clearCloudUserData(uid: string): Promise<void> {
   const userPath = `users/${uid}`;
+  const refs: ReturnType<typeof doc>[] = [];
+  for (const sub of USER_SUBCOLLECTIONS) {
+    const snap = await listOwnedSubcollection(uid, sub);
+    snap.docs.forEach(d => refs.push(d.ref));
+  }
   try {
-    const subcols = ['sets', 'meals', 'stepDays', 'xpEvents', 'challenges'] as const;
-    const refs: ReturnType<typeof doc>[] = [];
-    for (const sub of subcols) {
-      const snap = await getDocs(query(collection(db, 'users', uid, sub), limit(QUERY_LIMIT)));
-      snap.docs.forEach(d => refs.push(d.ref));
-    }
     for (let i = 0; i < refs.length; i += MAX_BATCH_OPS) {
       const batch = writeBatch(db);
       refs.slice(i, i + MAX_BATCH_OPS).forEach(r => batch.delete(r));
@@ -431,31 +446,37 @@ export async function clearCloudUserData(uid: string): Promise<void> {
  */
 export async function pushFullStateToCloud(uid: string, state: RankFitState): Promise<void> {
   const userPath = `users/${uid}`;
+  const userRef = doc(db, 'users', uid);
+  let existingUser;
   try {
-    const userRef = doc(db, 'users', uid);
-    const existingUser = await getDoc(userRef);
-    const profileCreatedAt = existingUser.exists() ? existingUser.data().createdAt : undefined;
+    existingUser = await getDoc(userRef);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, userPath);
+  }
+  const profileCreatedAt = existingUser.exists() ? existingUser.data().createdAt : undefined;
 
-    const existingXpIds = new Set<string>();
-    const existingSets = new Map<string, unknown>();
-    const existingMeals = new Map<string, unknown>();
-    const existingSteps = new Map<string, unknown>();
-    const existingChallenges = new Map<string, unknown>();
+  const existingXpIds = new Set<string>();
+  const existingSets = new Map<string, unknown>();
+  const existingMeals = new Map<string, unknown>();
+  const existingSteps = new Map<string, unknown>();
+  const existingChallenges = new Map<string, unknown>();
 
-    if (existingUser.exists()) {
-      const [xpSnap, setsSnap, mealsSnap, stepsSnap, chalSnap] = await Promise.all([
-        getDocs(query(collection(db, 'users', uid, 'xpEvents'), limit(QUERY_LIMIT))),
-        getDocs(query(collection(db, 'users', uid, 'sets'), limit(QUERY_LIMIT))),
-        getDocs(query(collection(db, 'users', uid, 'meals'), limit(QUERY_LIMIT))),
-        getDocs(query(collection(db, 'users', uid, 'stepDays'), limit(QUERY_LIMIT))),
-        getDocs(query(collection(db, 'users', uid, 'challenges'), limit(QUERY_LIMIT))),
-      ]);
-      xpSnap.docs.forEach(d => existingXpIds.add(d.id));
-      setsSnap.docs.forEach(d => existingSets.set(d.id, d.data().createdAt));
-      mealsSnap.docs.forEach(d => existingMeals.set(d.id, d.data().createdAt));
-      stepsSnap.docs.forEach(d => existingSteps.set(d.id, d.data().createdAt));
-      chalSnap.docs.forEach(d => existingChallenges.set(d.id, d.data().createdAt));
-    }
+  if (existingUser.exists()) {
+    const [xpSnap, setsSnap, mealsSnap, stepsSnap, chalSnap] = await Promise.all([
+      listOwnedSubcollection(uid, 'xpEvents'),
+      listOwnedSubcollection(uid, 'sets'),
+      listOwnedSubcollection(uid, 'meals'),
+      listOwnedSubcollection(uid, 'stepDays'),
+      listOwnedSubcollection(uid, 'challenges'),
+    ]);
+    xpSnap.docs.forEach(d => existingXpIds.add(d.id));
+    setsSnap.docs.forEach(d => existingSets.set(d.id, d.data().createdAt));
+    mealsSnap.docs.forEach(d => existingMeals.set(d.id, d.data().createdAt));
+    stepsSnap.docs.forEach(d => existingSteps.set(d.id, d.data().createdAt));
+    chalSnap.docs.forEach(d => existingChallenges.set(d.id, d.data().createdAt));
+  }
+
+  try {
 
     type WriteOp =
       | {kind: 'set'; ref: ReturnType<typeof doc>; data: Record<string, unknown>}
