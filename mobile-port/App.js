@@ -14,6 +14,7 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {
   ActivityIndicator,
+  AppState,
   BackHandler,
   PermissionsAndroid,
   Platform,
@@ -46,6 +47,8 @@ function getDateDaysAgo(daysAgo) {
 
 export default function App() {
   const webViewRef = useRef(null);
+  const lastGoalRef = useRef(10000);
+  const promptedOnceRef = useRef(false);
   const [canGoBack, setCanGoBack] = useState(false);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
@@ -59,6 +62,7 @@ export default function App() {
         if (typeof window.rankfitReceiveHealthConnectSteps === 'function') {
           window.rankfitReceiveHealthConnectSteps(${payload});
         } else {
+          window.__rankfitPendingHealthConnectSteps = ${payload};
           window.dispatchEvent(new CustomEvent('rankfit-health-connect-steps', {
             detail: { records: ${payload} }
           }));
@@ -70,11 +74,14 @@ export default function App() {
   }, []);
 
   const syncHealthConnect = useCallback(
-    async (goal = 10000, promptIfNeeded = false) => {
+    async (goal = lastGoalRef.current, promptIfNeeded = false) => {
       if (Platform.OS !== 'android') return;
+      const resolvedGoal = Number(goal) > 0 ? Number(goal) : lastGoalRef.current;
+      lastGoalRef.current = resolvedGoal;
       try {
         let status = await healthConnect.checkAvailability();
-        if (status.status === 'permission-required' && promptIfNeeded) {
+        if (status.status === 'permission-required' && (promptIfNeeded || !promptedOnceRef.current)) {
+          promptedOnceRef.current = true;
           status = await healthConnect.connect();
         }
         if (status.status !== 'connected') {
@@ -87,7 +94,7 @@ export default function App() {
         const result = await healthConnect.syncDailyTotals({
           startDate: getDateDaysAgo(13),
           endDate: formatLocalDate(new Date()),
-          goal,
+          goal: resolvedGoal,
         });
         if (result && Array.isArray(result.records) && result.records.length > 0) {
           pushStepsToWebApp(result.records);
@@ -100,6 +107,17 @@ export default function App() {
     },
     [pushStepsToWebApp]
   );
+
+  // Automatically re-sync Health Connect whenever RankFit returns to foreground
+  useEffect(() => {
+    if (Platform.OS !== 'android') return undefined;
+    const sub = AppState.addEventListener('change', nextState => {
+      if (nextState === 'active') {
+        void syncHealthConnect(lastGoalRef.current, false);
+      }
+    });
+    return () => sub.remove();
+  }, [syncHealthConnect]);
 
   // Android hardware back button navigates inside WebView
   useEffect(() => {
@@ -142,7 +160,7 @@ export default function App() {
     try {
       const msg = JSON.parse(event.nativeEvent.data);
       if (msg && msg.type === 'REQUEST_HEALTH_CONNECT_SYNC') {
-        void syncHealthConnect(Number(msg.goal) || 10000, true);
+        void syncHealthConnect(Number(msg.goal) || lastGoalRef.current, !msg.silent);
       } else if (msg && msg.type === 'REQUEST_MIC_PERMISSION') {
         void ensureMicPermission();
       } else if (msg && msg.type === 'REQUEST_CAMERA_PERMISSION') {
@@ -197,7 +215,7 @@ export default function App() {
           onLoadEnd={() => {
             setLoading(false);
             // Automatically sync recent Health Connect steps whenever RankFit loads
-            void syncHealthConnect(10000, false);
+            void syncHealthConnect(lastGoalRef.current, false);
           }}
           onError={syntheticEvent => {
             setLoading(false);

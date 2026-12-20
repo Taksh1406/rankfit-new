@@ -1,5 +1,5 @@
 import {useEffect, useMemo, useState} from 'react';
-import {Box, Droplets, Dumbbell, Footprints, Home, Layers, Palette, Shapes, Sparkles, Square, TrendingUp, Utensils, Zap} from 'lucide-react';
+import {Box, Droplets, Dumbbell, Footprints, Home, Layers, Palette, Shapes, Sparkles, Square, TrendingUp, User, Utensils, Zap} from 'lucide-react';
 import type {TabKey} from './types/rankfit';
 import {getXpProgress, today, XP_PER_LEVEL} from './utils/rankfitLogic';
 import {useRankFit} from './hooks/useRankFit';
@@ -13,6 +13,7 @@ import {AuthGate} from './components/AuthGate';
 import {OnboardingWizard} from './components/OnboardingWizard';
 import {ToastBanner} from './components/SvgCharts';
 import {VoiceAssistant} from './components/VoiceAssistant';
+import {SpatialBackdrop} from './components/SpatialBackdrop';
 
 const PREFS_KEY = 'rankfit.prefs.v1';
 
@@ -123,6 +124,10 @@ export default function App() {
     }
   }, [prefs.previewTheme]);
 
+  useEffect(() => {
+    document.documentElement.dataset.tab = profileOpen ? 'profile' : activeTab;
+  }, [activeTab, profileOpen]);
+
   const handleTogglePreviewTheme = (theme: Exclude<PreviewTheme, 'default'>) => {
     setPrefs(p => ({
       ...p,
@@ -218,10 +223,13 @@ export default function App() {
     .slice(0, 1)
     .toUpperCase();
 
+  const isSpatial = prefs.previewTheme === 'spatial';
+
   return (
-    <div className="min-h-screen bg-canvas text-ink flex flex-col lg:flex-row">
+    <div className="min-h-screen bg-canvas text-ink flex flex-col lg:flex-row relative">
+      {isSpatial && <SpatialBackdrop activeTab={activeTab} profileOpen={profileOpen} />}
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-[248px] lg:shrink-0 lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto gap-5 bg-surface border-r border-line p-5 justify-between">
+      <aside className="hidden lg:flex lg:flex-col lg:w-[248px] lg:shrink-0 lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto gap-5 bg-surface border-r border-line p-5 justify-between relative z-20">
         <div className="space-y-6">
           <div className="flex items-center justify-between gap-2">
             <button
@@ -522,8 +530,8 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-10 py-6 lg:py-8 pb-28 lg:pb-12">
-        <div className="max-w-[1120px] mx-auto">
+      <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-10 py-6 lg:py-8 pb-28 lg:pb-12 relative z-10">
+        <div className="max-w-[1120px] mx-auto" key={isSpatial ? activeTab : undefined}>
           {activeTab === 'home' && (
             <HomeView
               state={rf.state}
@@ -579,28 +587,43 @@ export default function App() {
         </div>
       </main>
 
-      {/* Mobile Bottom Tab Bar (5 tabs, safe-area bottom inset) */}
+      {/* Mobile Bottom Tab Bar (5 tabs normally; 6 tabs incl. Profile in Spatial UI) */}
       <nav
         aria-label="Mobile navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 h-nav-safe pb-safe bg-surface/95 backdrop-blur-md border-t border-line grid grid-cols-5 gap-1 px-2"
+        className={`lg:hidden fixed bottom-0 left-0 right-0 z-30 h-nav-safe pb-safe bg-surface/95 backdrop-blur-md border-t border-line grid gap-1 px-2 ${
+          isSpatial ? 'grid-cols-6' : 'grid-cols-5'
+        }`}
       >
         {NAV_ITEMS.map(({key, label, icon: Icon}) => {
-          const active = activeTab === key;
+          const active = !profileOpen && activeTab === key;
           return (
             <button
               key={key}
               type="button"
               onClick={() => navigate(key)}
               aria-current={active ? 'page' : undefined}
-              className={`flex flex-col items-center justify-center gap-0.5 rounded-xl my-1.5 transition-colors ${
+              className={`flex flex-col items-center justify-center gap-0.5 rounded-xl my-1.5 min-h-[44px] transition-all ${
                 active ? 'bg-volt text-ink font-bold' : 'text-ink-subtle'
               }`}
             >
-              <Icon className="w-4 h-4" />
+              <Icon className="w-4 h-4 shrink-0" />
               <span className="text-[10px] leading-tight whitespace-nowrap">{label}</span>
             </button>
           );
         })}
+        {isSpatial && (
+          <button
+            type="button"
+            onClick={() => navigate('profile')}
+            aria-current={profileOpen ? 'page' : undefined}
+            className={`flex flex-col items-center justify-center gap-0.5 rounded-xl my-1.5 min-h-[44px] transition-all ${
+              profileOpen ? 'bg-volt text-ink font-bold' : 'text-ink-subtle'
+            }`}
+          >
+            <User className="w-4 h-4 shrink-0" />
+            <span className="text-[10px] leading-tight whitespace-nowrap">Profile</span>
+          </button>
+        )}
       </nav>
 
       {/* Slide-out Profile & Settings Drawer */}

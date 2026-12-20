@@ -204,11 +204,12 @@ app.post("/api/ai/analyze-meal-photo", async (req, res) => {
       return;
     }
     const ai = getAiClient();
-    const promptText = note ? `Analyze this meal photo and estimate realistic calories and macronutrients for the entire visible portion. User note: "${note}". Return JSON matching the schema.` : "Analyze this meal photo and estimate realistic calories and macronutrients for the entire visible portion. Return JSON matching the schema.";
+    const promptText = note ? `Inspect this live meal photo carefully. Identify EVERY visible food item, sauce, dressing, oil, side, and drink. Estimate realistic weight in grams, calories, protein, carbs, fat, and fiber for each item, plus overall sugar (g), sodium (mg), totalWeightGrams, and a balanced healthScore (1-10). Ensure top-level totals match the sum of all items. User note: "${note}". Return JSON matching the schema.` : "Inspect this live meal photo carefully. Identify EVERY visible food item, sauce, dressing, oil, side, and drink. Estimate realistic weight in grams, calories, protein, carbs, fat, and fiber for each item, plus overall sugar (g), sodium (mg), totalWeightGrams, and a balanced healthScore (1-10). Ensure top-level totals match the sum of all items. Return JSON matching the schema.";
     const interaction = await ai.interactions.create({
       model: GEMINI_MODEL,
       store: false,
-      system_instruction: "You are a careful nutrition estimator. Inspect the food image honestly and estimate realistic serving size, calories (kcal), protein (g), carbohydrates (g), fat (g), and fiber (g). Never fabricate extreme numbers. If the image does not look like food, explain that in notes and set calories to 0.",
+      generation_config: { thinking_level: "low" },
+      system_instruction: "You are a precision sports nutrition visual estimator. Use plate geometry, utensils, and typical food density to estimate realistic gram weights for each visible ingredient separately (including oils, sauces, butter, dressings, and garnishes). Never fabricate extreme values. Sum the itemized nutrition into the top-level meal totals accurately. If the image clearly does not contain food or drink, explain that in notes and set calories to 0 and items to [].",
       input: [
         { type: "text", text: promptText },
         { type: "image", data: strippedBase64, mime_type: mimeType }
@@ -224,26 +225,62 @@ app.post("/api/ai/analyze-meal-photo", async (req, res) => {
             category: { type: "string", enum: ["breakfast", "lunch", "dinner", "snack"] },
             servingQuantity: { type: "number" },
             servingUnit: { type: "string" },
+            totalWeightGrams: { type: "number" },
             calories: { type: "number" },
             protein: { type: "number" },
             carbohydrates: { type: "number" },
             fat: { type: "number" },
             fiber: { type: "number" },
+            sugar: { type: "number" },
+            sodium: { type: "number" },
+            healthScore: { type: "integer" },
             confidence: { type: "string", enum: ["low", "medium", "high"] },
-            notes: { type: "string" }
+            notes: { type: "string" },
+            items: {
+              type: "array",
+              items: {
+                type: "object",
+                additionalProperties: false,
+                properties: {
+                  name: { type: "string" },
+                  portionLabel: { type: "string" },
+                  weightGrams: { type: "number" },
+                  calories: { type: "number" },
+                  protein: { type: "number" },
+                  carbohydrates: { type: "number" },
+                  fat: { type: "number" },
+                  fiber: { type: "number" }
+                },
+                required: [
+                  "name",
+                  "portionLabel",
+                  "weightGrams",
+                  "calories",
+                  "protein",
+                  "carbohydrates",
+                  "fat",
+                  "fiber"
+                ]
+              }
+            }
           },
           required: [
             "name",
             "category",
             "servingQuantity",
             "servingUnit",
+            "totalWeightGrams",
             "calories",
             "protein",
             "carbohydrates",
             "fat",
             "fiber",
+            "sugar",
+            "sodium",
+            "healthScore",
             "confidence",
-            "notes"
+            "notes",
+            "items"
           ]
         }
       }
@@ -252,7 +289,7 @@ app.post("/api/ai/analyze-meal-photo", async (req, res) => {
     const calories = Math.round(Number(parsed.calories ?? 0));
     if (!Number.isFinite(calories) || calories <= 0) {
       res.status(422).json({
-        error: parsed.notes?.trim() || "Could not clearly identify food in this photo. Try a clearer angle or enter values manually."
+        error: parsed.notes?.trim() || "Could not clearly identify food in this frame. Point closer with good lighting and try again."
       });
       return;
     }
@@ -263,18 +300,37 @@ app.post("/api/ai/analyze-meal-photo", async (req, res) => {
       if (!Number.isFinite(n) || n < 0) return 0;
       return Math.min(max, Math.round(n * 10) / 10);
     };
+    const cleanItems = Array.isArray(parsed.items) ? parsed.items.map((it) => ({
+      name: String(it?.name || "Food item").trim().slice(0, 80),
+      portionLabel: String(it?.portionLabel || "1 serving").trim().slice(0, 60),
+      weightGrams: Math.max(0, Math.min(5e3, Math.round(Number(it?.weightGrams ?? 0)))),
+      calories: Math.max(0, Math.min(1e4, Math.round(Number(it?.calories ?? 0)))),
+      protein: clampNum(it?.protein, 500),
+      carbohydrates: clampNum(it?.carbohydrates, 1e3),
+      fat: clampNum(it?.fat, 500),
+      fiber: clampNum(it?.fiber, 200)
+    })).filter((it) => it.name.length > 0 && (it.calories > 0 || it.weightGrams > 0)).slice(0, 16) : [];
+    const summedWeight = cleanItems.reduce((acc, it) => acc + it.weightGrams, 0);
+    const totalWeightGrams = Math.max(0, Math.min(1e4, Math.round(Number(parsed.totalWeightGrams) || summedWeight)));
+    const rawScore = Math.round(Number(parsed.healthScore ?? 7));
+    const healthScore = Number.isFinite(rawScore) ? Math.max(1, Math.min(10, rawScore)) : 7;
     res.json({
-      name: String(parsed.name || "Estimated meal").trim().slice(0, 120),
+      name: String(parsed.name || "Scanned meal").trim().slice(0, 120),
       category: validCategories.has(String(parsed.category)) ? String(parsed.category) : "lunch",
       servingQuantity: Math.max(0.25, Math.min(100, clampNum(parsed.servingQuantity || 1, 100))),
       servingUnit: String(parsed.servingUnit || "serving").trim().slice(0, 40),
+      totalWeightGrams,
       calories: Math.min(3e4, calories),
       protein: clampNum(parsed.protein, 1e3),
       carbohydrates: clampNum(parsed.carbohydrates, 2e3),
       fat: clampNum(parsed.fat, 1e3),
       fiber: clampNum(parsed.fiber, 500),
+      sugar: clampNum(parsed.sugar, 1e3),
+      sodium: Math.max(0, Math.min(2e4, Math.round(Number(parsed.sodium ?? 0)))),
+      healthScore,
       confidence: validConfidence.has(String(parsed.confidence)) ? String(parsed.confidence) : "medium",
-      notes: String(parsed.notes || "").trim().slice(0, 240)
+      notes: String(parsed.notes || "").trim().slice(0, 240),
+      items: cleanItems
     });
   } catch (error) {
     const { status, message } = getUpstreamErrorDetails(error);

@@ -152,6 +152,7 @@ export function useRankFit() {
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [passwordPromptSkipped, setPasswordPromptSkipped] = useState(false);
   const [onboarded, setOnboarded] = useState(true);
+  const [postHydrationSyncCount, setPostHydrationSyncCount] = useState(0);
   const [, setUserVersion] = useState(0);
 
   const stateRef = useRef(state);
@@ -264,6 +265,7 @@ export function useRankFit() {
         cloudReadyUidRef.current = nextUser.uid;
         setSyncStatus('synced');
         setLastSyncedAt(new Date().toISOString());
+        setPostHydrationSyncCount(c => c + 1);
       } catch (err) {
         if (!active) return;
         console.error('Cloud hydration failed:', err);
@@ -772,8 +774,10 @@ export function useRankFit() {
     [showToast]
   );
 
+  const lastHcRequestAtRef = useRef(0);
+
   const importHealthConnectSteps = useCallback(
-    (rawRecords: Array<Partial<StepRecord>>) => {
+    (rawRecords: Array<Partial<StepRecord>>, opts?: {silent?: boolean}) => {
       if (!Array.isArray(rawRecords) || rawRecords.length === 0) return 0;
       const nowIso = new Date().toISOString();
       const asOfDate = today();
@@ -793,10 +797,21 @@ export function useRankFit() {
       const prevXp = getXpProgress(prevState.xpEvents, asOfDate);
       const stepDays = mergeStepRecords(prevState.stepDays, validRecords, prevState.stepGoal);
       const earliestDate = validRecords.map(r => r.date).sort()[0];
+      const nextStartedOn = prevState.stepTrackingStartedOn || earliestDate;
+
+      const prevByDate = new Map(prevState.stepDays.map(d => [d.date, d]));
+      const stepsChanged =
+        nextStartedOn !== prevState.stepTrackingStartedOn ||
+        stepDays.length !== prevState.stepDays.length ||
+        stepDays.some(d => {
+          const prev = prevByDate.get(d.date);
+          return !prev || prev.steps !== d.steps || prev.source !== d.source;
+        });
+
       let next: RankFitState = {
         ...prevState,
         stepDays,
-        stepTrackingStartedOn: prevState.stepTrackingStartedOn || earliestDate,
+        stepTrackingStartedOn: nextStartedOn,
       };
       next = awardStepMilestoneXp(next, validRecords, asOfDate);
       next = awardCompletedQuestXp(next, asOfDate);
@@ -804,52 +819,101 @@ export function useRankFit() {
       const nextXp = getXpProgress(next.xpEvents, asOfDate);
       const earnedXp = Math.max(0, nextXp.totalXp - prevXp.totalXp);
 
+      if (!stepsChanged && earnedXp === 0) {
+        return 0;
+      }
+
       stateRef.current = next;
       setState(next);
 
-      const todayRec = validRecords.find(r => r.date === asOfDate);
-      const summary = todayRec
-        ? `Health Connect synced: ${todayRec.steps.toLocaleString()} steps today.`
-        : `Health Connect synced ${validRecords.length} day${validRecords.length === 1 ? '' : 's'} of steps.`;
-      showToast(summary, earnedXp > 0 ? 'celebration' : 'success', earnedXp > 0 ? `+${earnedXp} XP` : undefined);
+      if (earnedXp > 0) {
+        const todayRec = validRecords.find(r => r.date === asOfDate);
+        const summary = todayRec
+          ? `Steps updated: ${todayRec.steps.toLocaleString()} today.`
+          : `Synced ${validRecords.length} day${validRecords.length === 1 ? '' : 's'} of steps.`;
+        showToast(summary, 'celebration', `+${earnedXp} XP`);
+      } else if (!opts?.silent) {
+        const todayRec = validRecords.find(r => r.date === asOfDate);
+        const summary = todayRec
+          ? `Health Connect synced: ${todayRec.steps.toLocaleString()} steps today.`
+          : `Health Connect synced ${validRecords.length} day${validRecords.length === 1 ? '' : 's'} of steps.`;
+        showToast(summary, 'success');
+      }
       return validRecords.length;
     },
     [showToast]
   );
 
-  const requestHealthConnectSync = useCallback(() => {
+  const requestHealthConnectSync = useCallback((silent = true) => {
     const rnWebView = (window as unknown as {ReactNativeWebView?: {postMessage?: (msg: string) => void}}).ReactNativeWebView;
-    if (rnWebView && typeof rnWebView.postMessage === 'function') {
-      rnWebView.postMessage(
-        JSON.stringify({
-          type: 'REQUEST_HEALTH_CONNECT_SYNC',
-          goal: stateRef.current.stepGoal,
-        })
-      );
-      showToast('Syncing steps from Health Connect…', 'neutral');
-      return true;
+    if (!rnWebView || typeof rnWebView.postMessage !== 'function') {
+      return false;
     }
-    return false;
+    const now = Date.now();
+    if (silent && now - lastHcRequestAtRef.current < 2000) {
+      return false;
+    }
+    lastHcRequestAtRef.current = now;
+    rnWebView.postMessage(
+      JSON.stringify({
+        type: 'REQUEST_HEALTH_CONNECT_SYNC',
+        goal: stateRef.current.stepGoal,
+        silent,
+      })
+    );
+    if (!silent) {
+      showToast('Syncing steps from Health Connect…', 'neutral');
+    }
+    return true;
   }, [showToast]);
 
   useEffect(() => {
     const win = window as unknown as {
       rankfitReceiveHealthConnectSteps?: (records: Array<Partial<StepRecord>>) => number;
+      __rankfitPendingHealthConnectSteps?: Array<Partial<StepRecord>>;
     };
-    win.rankfitReceiveHealthConnectSteps = records => importHealthConnectSteps(records);
+    win.rankfitReceiveHealthConnectSteps = records => importHealthConnectSteps(records, {silent: true});
+
+    // Consume any step payload pushed by the Android shell before React mounted
+    if (Array.isArray(win.__rankfitPendingHealthConnectSteps) && win.__rankfitPendingHealthConnectSteps.length > 0) {
+      const pending = win.__rankfitPendingHealthConnectSteps;
+      delete win.__rankfitPendingHealthConnectSteps;
+      importHealthConnectSteps(pending, {silent: true});
+    }
 
     const onCustomEvent = (ev: Event) => {
       const detail = (ev as CustomEvent<{records?: Array<Partial<StepRecord>>}>).detail;
       if (detail && Array.isArray(detail.records)) {
-        importHealthConnectSteps(detail.records);
+        importHealthConnectSteps(detail.records, {silent: true});
       }
     };
+    const onVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        requestHealthConnectSync(true);
+      }
+    };
+
     window.addEventListener('rankfit-health-connect-steps', onCustomEvent);
+    document.addEventListener('visibilitychange', onVisibilityOrFocus);
+    window.addEventListener('focus', onVisibilityOrFocus);
+
+    // Sync immediately whenever RankFit opens inside the Android shell
+    requestHealthConnectSync(true);
+
     return () => {
       delete win.rankfitReceiveHealthConnectSteps;
       window.removeEventListener('rankfit-health-connect-steps', onCustomEvent);
+      document.removeEventListener('visibilitychange', onVisibilityOrFocus);
+      window.removeEventListener('focus', onVisibilityOrFocus);
     };
-  }, [importHealthConnectSteps]);
+  }, [importHealthConnectSteps, requestHealthConnectSync]);
+
+  // Re-sync steps once immediately after cloud data hydrates so fresh steps never get overwritten
+  useEffect(() => {
+    if (postHydrationSyncCount === 0) return;
+    lastHcRequestAtRef.current = 0;
+    requestHealthConnectSync(true);
+  }, [postHydrationSyncCount, requestHealthConnectSync]);
 
   const setWalkingChallenge = useCallback(
     (challengeId: WalkingChallengeSelection['id']) => {

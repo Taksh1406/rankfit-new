@@ -795,153 +795,380 @@ html[data-theme="liquidglass"] button[role="switch"][aria-checked="true"] {
 }
 
 /* ============================================================================
-   Opt-in Spatial UI Preview Mode (visionOS-inspired floating Z-depth planes)
+   Opt-in Spatial UI Preview Mode (dark cinematic floating glass & depth)
    ============================================================================ */
+@keyframes rf-spatial-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.988);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 html[data-theme="spatial"] {
-  --color-canvas: #D5DBE2;
-  --color-surface: rgba(248, 250, 253, 0.50);
-  --color-surface-muted: rgba(235, 240, 246, 0.44);
-  --color-line: rgba(255, 255, 255, 0.52);
-  --color-ink: #11161B;
-  --color-ink-muted: #37414B;
-  --color-ink-subtle: #4E5A66;
-  --sp-pane-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.62) 0%, rgba(241, 245, 249, 0.38) 100%);
+  color-scheme: dark;
+  --color-canvas: #0B0D10;
+  --color-surface: rgba(20, 24, 31, 0.62);
+  --color-surface-muted: rgba(255, 255, 255, 0.09);
+  --color-line: rgba(255, 255, 255, 0.12);
+  --color-ink: #F5F7FA;
+  --color-ink-muted: #B8C0CC;
+  --color-ink-subtle: #8F98A8;
+
+  --color-volt: #F2D600;
+  --color-volt-hover: #FFE033;
+  --color-volt-soft: rgba(242, 214, 0, 0.16);
+  --color-coral: #FF9442;
+  --color-emerald: #5DC48D;
+  --color-cobalt: #6AA6FF;
+  --color-plum: #A990FF;
+
+  --rf-ring-track: rgba(255, 255, 255, 0.12);
+  --rf-chart-zero: rgba(255, 255, 255, 0.18);
+  --rf-chart-bar: rgba(245, 247, 250, 0.42);
+  --rf-chart-accent: #F2D600;
+
+  --sp-glass-bg: linear-gradient(
+    158deg,
+    rgba(30, 35, 44, 0.64) 0%,
+    rgba(16, 19, 25, 0.56) 100%
+  );
+  --sp-glass-bg-elevated: linear-gradient(
+    158deg,
+    rgba(38, 44, 56, 0.72) 0%,
+    rgba(20, 24, 31, 0.64) 100%
+  );
+  --sp-glass-border: rgba(255, 255, 255, 0.13);
+  --sp-glass-border-strong: rgba(255, 255, 255, 0.22);
   --sp-pane-shadow:
-    0 24px 48px -18px rgba(17, 25, 36, 0.22),
-    0 6px 16px -4px rgba(17, 25, 36, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.90),
-    inset 0 0 0 0.5px rgba(255, 255, 255, 0.55);
+    0 24px 52px -18px rgba(0, 0, 0, 0.68),
+    0 6px 18px -6px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.15),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.04);
   --sp-pane-shadow-hover:
-    0 30px 56px -18px rgba(17, 25, 36, 0.26),
-    0 10px 22px -6px rgba(17, 25, 36, 0.10),
-    inset 0 1px 0 rgba(255, 255, 255, 0.96),
-    inset 0 0 0 0.5px rgba(255, 255, 255, 0.72);
+    0 30px 62px -18px rgba(0, 0, 0, 0.76),
+    0 10px 26px -8px rgba(0, 0, 0, 0.48),
+    0 0 0 1px rgba(242, 214, 0, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
   --sp-pane-shadow-sm:
-    0 10px 22px -8px rgba(17, 25, 36, 0.16),
-    inset 0 1px 0 rgba(255, 255, 255, 0.88);
+    0 12px 26px -10px rgba(0, 0, 0, 0.58),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 html[data-theme="spatial"],
 html[data-theme="spatial"] body {
-  background-color: #D2D8E0;
+  background-color: #0A0C10;
   background-image:
-    radial-gradient(ellipse 75% 58% at 18% 8%, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0) 64%),
-    radial-gradient(ellipse 65% 55% at 86% 18%, rgba(212, 224, 238, 0.72) 0%, rgba(212, 224, 238, 0) 62%),
-    radial-gradient(ellipse 80% 45% at 50% 100%, rgba(162, 173, 188, 0.55) 0%, rgba(162, 173, 188, 0) 68%),
-    linear-gradient(180deg, #E2E6EC 0%, #CFD6DF 56%, #BDC6D2 100%);
-  background-attachment: fixed;
-  background-size: cover;
+    radial-gradient(ellipse 68% 48% at 50% 0%, rgba(242, 214, 0, 0.08) 0%, transparent 65%),
+    radial-gradient(ellipse 56% 42% at 88% 92%, rgba(255, 148, 66, 0.06) 0%, transparent 60%);
+  color: #F5F7FA;
 }
 
 html[data-theme="spatial"] #root > div.bg-canvas {
   background-color: transparent;
+  color: #F5F7FA;
 }
 
-/* Detached floating vertical glass sidebar plane on desktop */
+/* Smooth view entrance when switching between Spatial environments */
+html[data-theme="spatial"] main > div > * {
+  animation: rf-spatial-card-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Subtle glow on progress rings & bars */
+html[data-theme="spatial"] .rf-ring-track {
+  stroke: rgba(255, 255, 255, 0.13);
+}
+
+html[data-theme="spatial"] .rf-ring-value {
+  filter: drop-shadow(0 0 6px rgba(242, 214, 0, 0.24));
+}
+
+html[data-theme="spatial"] .rf-chart-bar-peak {
+  background-color: #F2D600;
+  box-shadow: 0 0 14px rgba(242, 214, 0, 0.35);
+}
+
+/* Optical dark-mode readability for headings & primary text */
+html[data-theme="spatial"] h1,
+html[data-theme="spatial"] h2,
+html[data-theme="spatial"] h3,
+html[data-theme="spatial"] h4 {
+  color: #F5F7FA;
+  letter-spacing: -0.01em;
+}
+
+html[data-theme="spatial"] :focus-visible {
+  outline: 2px solid #F2D600;
+  outline-offset: 2px;
+}
+
+/* Detached floating smoked-glass sidebar on desktop */
 @media (min-width: 1024px) {
   html[data-theme="spatial"] aside {
     margin: 16px 0 16px 16px;
     top: 16px;
     height: calc(100vh - 32px);
     border-radius: 28px;
-    border: 1px solid rgba(255, 255, 255, 0.68);
-    background: linear-gradient(170deg, rgba(255, 255, 255, 0.58) 0%, rgba(235, 240, 246, 0.36) 100%);
-    backdrop-filter: blur(36px) saturate(165%) brightness(1.04);
-    -webkit-backdrop-filter: blur(36px) saturate(165%) brightness(1.04);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    background: linear-gradient(
+      172deg,
+      rgba(26, 30, 38, 0.70) 0%,
+      rgba(13, 16, 22, 0.62) 100%
+    );
+    backdrop-filter: blur(36px) saturate(150%);
+    -webkit-backdrop-filter: blur(36px) saturate(150%);
     box-shadow:
-      0 26px 52px -16px rgba(17, 25, 36, 0.24),
-      0 4px 12px rgba(17, 25, 36, 0.06),
-      inset 0 1px 0 rgba(255, 255, 255, 0.94);
+      0 28px 60px -18px rgba(0, 0, 0, 0.74),
+      0 0 0 0.5px rgba(255, 255, 255, 0.08),
+      inset 0 1px 0 rgba(255, 255, 255, 0.18);
   }
 }
 
-/* Floating top bar and bottom spatial dock on mobile */
+/* Floating smoked-glass top bar & 6-tab bottom dock on mobile */
 html[data-theme="spatial"] header {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.66) 0%, rgba(240, 244, 249, 0.44) 100%);
-  backdrop-filter: blur(32px) saturate(165%) brightness(1.03);
-  -webkit-backdrop-filter: blur(32px) saturate(165%) brightness(1.03);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.72);
+  background: linear-gradient(
+    180deg,
+    rgba(20, 24, 32, 0.76) 0%,
+    rgba(13, 16, 22, 0.62) 100%
+  );
+  backdrop-filter: blur(28px) saturate(155%);
+  -webkit-backdrop-filter: blur(28px) saturate(155%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow:
-    0 12px 28px -12px rgba(17, 25, 36, 0.16),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.52);
+    0 12px 32px -12px rgba(0, 0, 0, 0.65),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06);
 }
 
 html[data-theme="spatial"] nav[aria-label="Mobile navigation"] {
   left: 12px;
   right: 12px;
   bottom: max(10px, env(safe-area-inset-bottom, 0px));
-  height: 64px;
-  padding-bottom: 0;
-  border-radius: 26px;
-  border: 1px solid rgba(255, 255, 255, 0.74);
-  background: linear-gradient(170deg, rgba(255, 255, 255, 0.68) 0%, rgba(235, 240, 246, 0.46) 100%);
-  backdrop-filter: blur(36px) saturate(175%) brightness(1.04);
-  -webkit-backdrop-filter: blur(36px) saturate(175%) brightness(1.04);
+  height: 66px;
+  padding: 0 6px;
+  border-radius: 28px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: linear-gradient(
+    165deg,
+    rgba(28, 33, 42, 0.78) 0%,
+    rgba(14, 17, 23, 0.74) 100%
+  );
+  backdrop-filter: blur(36px) saturate(165%);
+  -webkit-backdrop-filter: blur(36px) saturate(165%);
   box-shadow:
-    0 18px 36px -10px rgba(17, 25, 36, 0.26),
-    inset 0 1px 0 rgba(255, 255, 255, 0.94);
+    0 22px 44px -10px rgba(0, 0, 0, 0.78),
+    0 0 0 0.5px rgba(255, 255, 255, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.20);
 }
 
-/* Primary elevated Z-depth spatial glass planes */
+/* Primary floating Z-depth glass cards */
 html[data-theme="spatial"] section.bg-surface,
 html[data-theme="spatial"] form.bg-surface,
 html[data-theme="spatial"] article.bg-surface,
 html[data-theme="spatial"] div.bg-surface.rounded-2xl,
 html[data-theme="spatial"] div.bg-surface.rounded-3xl,
 html[data-theme="spatial"] div.bg-surface.rounded-xl {
-  background: var(--sp-pane-bg);
-  backdrop-filter: blur(36px) saturate(160%) brightness(1.03);
-  -webkit-backdrop-filter: blur(36px) saturate(160%) brightness(1.03);
-  border: 1px solid rgba(255, 255, 255, 0.68);
+  background: var(--sp-glass-bg);
+  backdrop-filter: blur(30px) saturate(148%);
+  -webkit-backdrop-filter: blur(30px) saturate(148%);
+  border: 1px solid var(--sp-glass-border);
   border-radius: 26px;
   box-shadow: var(--sp-pane-shadow);
-  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 220ms ease;
 }
 
 html[data-theme="spatial"] section.bg-surface:hover,
 html[data-theme="spatial"] form.bg-surface:hover,
 html[data-theme="spatial"] article.bg-surface:hover {
   transform: translateY(-2px);
+  border-color: var(--sp-glass-border-strong);
   box-shadow: var(--sp-pane-shadow-hover);
 }
 
-html[data-theme="spatial"] button.bg-surface,
-html[data-theme="spatial"] button.bg-canvas.border,
-html[data-theme="spatial"] a.bg-surface {
-  background: linear-gradient(165deg, rgba(255, 255, 255, 0.68) 0%, rgba(240, 244, 249, 0.44) 100%);
-  backdrop-filter: blur(26px) saturate(160%);
-  -webkit-backdrop-filter: blur(26px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, 0.72);
-  border-radius: 20px;
-  box-shadow: var(--sp-pane-shadow-sm);
-  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1), background 180ms ease;
+/* Hero & dark smoked obsidian spotlight cards (preserve dark surface when --color-ink is white) */
+html[data-theme="spatial"] .bg-ink:not([role="switch"]) {
+  background: linear-gradient(
+    148deg,
+    rgba(28, 33, 42, 0.84) 0%,
+    rgba(13, 16, 22, 0.90) 100%
+  );
+  backdrop-filter: blur(34px) saturate(155%);
+  -webkit-backdrop-filter: blur(34px) saturate(155%);
+  border-color: rgba(255, 255, 255, 0.16);
 }
 
-html[data-theme="spatial"] button.bg-surface:hover,
-html[data-theme="spatial"] button.bg-canvas.border:hover {
-  transform: translateY(-1.5px);
-  background: linear-gradient(165deg, rgba(255, 255, 255, 0.84) 0%, rgba(244, 247, 251, 0.58) 100%);
+html[data-theme="spatial"] section.bg-ink,
+html[data-theme="spatial"] div.bg-ink.rounded-2xl,
+html[data-theme="spatial"] div.bg-ink.rounded-3xl {
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 28px;
   box-shadow:
-    0 14px 26px -8px rgba(17, 25, 36, 0.22),
-    inset 0 1px 0 rgba(255, 255, 255, 0.96);
+    0 28px 60px -18px rgba(0, 0, 0, 0.78),
+    0 0 0 0.5px rgba(242, 214, 0, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.20);
 }
 
-html[data-theme="spatial"] button.bg-surface:active,
-html[data-theme="spatial"] button.bg-canvas.border:active {
+html[data-theme="spatial"] .bg-ink\/80,
+html[data-theme="spatial"] .bg-ink\/85,
+html[data-theme="spatial"] .bg-ink\/90,
+html[data-theme="spatial"] .hover\:bg-ink\/90:hover,
+html[data-theme="spatial"] .hover\:bg-ink\/95:hover {
+  background-color: rgba(16, 20, 27, 0.86);
+}
+
+/* Secondary dark glass buttons (bg-ink buttons & sidebar XP widget) */
+html[data-theme="spatial"] button.bg-ink {
+  background: linear-gradient(
+    155deg,
+    rgba(36, 42, 54, 0.86) 0%,
+    rgba(18, 21, 28, 0.90) 100%
+  );
+  color: #F2D600;
+  border: 1px solid rgba(242, 214, 0, 0.34);
+  backdrop-filter: blur(22px) saturate(145%);
+  -webkit-backdrop-filter: blur(22px) saturate(145%);
+  box-shadow:
+    0 14px 28px -12px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+html[data-theme="spatial"] button.bg-ink:hover {
+  transform: translateY(-1px);
+  border-color: rgba(242, 214, 0, 0.58);
+  box-shadow:
+    0 16px 32px -10px rgba(0, 0, 0, 0.72),
+    0 0 18px rgba(242, 214, 0, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+html[data-theme="spatial"] button.bg-ink:active {
   transform: scale(0.98);
 }
 
-/* Soft recessed spatial input wells */
+/* Avatar circle button (uses bg-ink text-volt) */
+html[data-theme="spatial"] button.bg-ink.rounded-full {
+  background: linear-gradient(150deg, rgba(36, 42, 52, 0.92), rgba(14, 17, 23, 0.95));
+  color: #F2D600;
+  border: 1.5px solid rgba(242, 214, 0, 0.42);
+}
+
+/* Translucent floating secondary buttons */
+html[data-theme="spatial"] button.bg-surface,
+html[data-theme="spatial"] button.bg-canvas,
+html[data-theme="spatial"] button.bg-canvas.border,
+html[data-theme="spatial"] a.bg-surface {
+  background: linear-gradient(
+    162deg,
+    rgba(255, 255, 255, 0.11) 0%,
+    rgba(255, 255, 255, 0.05) 100%
+  );
+  color: #F5F7FA;
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 16px;
+  box-shadow: var(--sp-pane-shadow-sm);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    background 160ms ease,
+    border-color 160ms ease;
+}
+
+html[data-theme="spatial"] button.bg-surface:hover,
+html[data-theme="spatial"] button.bg-canvas:hover,
+html[data-theme="spatial"] button.bg-canvas.border:hover {
+  transform: translateY(-1px);
+  background: linear-gradient(
+    162deg,
+    rgba(255, 255, 255, 0.17) 0%,
+    rgba(255, 255, 255, 0.08) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+html[data-theme="spatial"] button.bg-surface:active,
+html[data-theme="spatial"] button.bg-canvas:active,
+html[data-theme="spatial"] button.bg-canvas.border:active {
+  transform: scale(0.975);
+}
+
+/* Primary Electric Yellow CTA buttons, active nav pills, and badges */
+html[data-theme="spatial"] button.bg-volt,
+html[data-theme="spatial"] a.bg-volt,
+html[data-theme="spatial"] nav button.bg-volt {
+  background: linear-gradient(168deg, #FCE32B 0%, #E7C800 100%);
+  color: #0B0D10;
+  border: 1px solid rgba(255, 248, 178, 0.65);
+  box-shadow:
+    0 10px 24px -6px rgba(242, 214, 0, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 160ms ease,
+    box-shadow 160ms ease;
+}
+
+html[data-theme="spatial"] button.bg-volt:hover,
+html[data-theme="spatial"] a.bg-volt:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.05);
+  box-shadow:
+    0 14px 28px -6px rgba(242, 214, 0, 0.52),
+    inset 0 1px 0 rgba(255, 255, 255, 0.68);
+}
+
+html[data-theme="spatial"] button.bg-volt:active,
+html[data-theme="spatial"] a.bg-volt:active {
+  transform: scale(0.975);
+}
+
+/* Active & inactive desktop sidebar navigation links */
+html[data-theme="spatial"] nav[aria-label="Primary navigation"] button {
+  border-radius: 16px;
+}
+
+html[data-theme="spatial"] nav[aria-label="Primary navigation"] button:not(.bg-volt) {
+  color: #B8C0CC;
+}
+
+html[data-theme="spatial"] nav[aria-label="Primary navigation"] button:not(.bg-volt):hover {
+  color: #F5F7FA;
+  background: rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+html[data-theme="spatial"] nav[aria-label="Mobile navigation"] button:not(.bg-volt) {
+  color: #9CA6B6;
+}
+
+html[data-theme="spatial"] nav[aria-label="Mobile navigation"] button.bg-volt {
+  border-radius: 20px;
+}
+
+/* Soft recessed dark glass input wells */
 html[data-theme="spatial"] input.bg-canvas,
 html[data-theme="spatial"] select.bg-canvas,
 html[data-theme="spatial"] textarea.bg-canvas,
 html[data-theme="spatial"] input.bg-surface,
 html[data-theme="spatial"] select.bg-surface,
 html[data-theme="spatial"] textarea.bg-surface {
-  background: rgba(17, 25, 36, 0.055);
-  border: 1px solid rgba(255, 255, 255, 0.58);
+  background: rgba(8, 10, 14, 0.54);
+  color: #F5F7FA;
+  border: 1px solid rgba(255, 255, 255, 0.13);
   border-radius: 14px;
-  box-shadow: inset 0 1.5px 4px rgba(17, 25, 36, 0.08), inset 0 -1px 0 rgba(255, 255, 255, 0.65);
+  box-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.42),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+}
+
+html[data-theme="spatial"] input::placeholder,
+html[data-theme="spatial"] textarea::placeholder {
+  color: rgba(184, 192, 204, 0.56);
 }
 
 html[data-theme="spatial"] input.bg-canvas:focus,
@@ -950,100 +1177,159 @@ html[data-theme="spatial"] textarea.bg-canvas:focus,
 html[data-theme="spatial"] input.bg-surface:focus,
 html[data-theme="spatial"] select.bg-surface:focus,
 html[data-theme="spatial"] textarea.bg-surface:focus {
-  background: rgba(255, 255, 255, 0.72);
-  outline: 2px solid rgba(17, 22, 27, 0.8);
-  outline-offset: 2px;
+  background: rgba(14, 17, 23, 0.72);
+  border-color: rgba(242, 214, 0, 0.65);
+  outline: 2px solid rgba(242, 214, 0, 0.35);
+  outline-offset: 1px;
 }
 
-/* Subtle recessed spatial tracks & segmented capsules */
-html[data-theme="spatial"] div.bg-canvas.rounded-xl.p-1,
+/* Ensure option dropdown text stays legible */
+html[data-theme="spatial"] select option {
+  background-color: #151921;
+  color: #F5F7FA;
+}
+
+/* Recessed tracks, chart wells & segmented capsules */
+html[data-theme="spatial"] div.bg-canvas.rounded-xl,
+html[data-theme="spatial"] div.bg-canvas.rounded-lg,
 html[data-theme="spatial"] div.bg-canvas.rounded-full,
 html[data-theme="spatial"] div.bg-surface-muted.rounded-full {
-  background: rgba(17, 25, 36, 0.09);
-  border: 1px solid rgba(255, 255, 255, 0.48);
-  box-shadow: inset 0 1px 3px rgba(17, 25, 36, 0.10);
+  background: rgba(8, 10, 14, 0.46);
+  border-color: rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.36);
 }
 
-/* Tinted smoked-charcoal spatial glass for dark hero/XP cards and buttons */
-html[data-theme="spatial"] section.bg-ink,
-html[data-theme="spatial"] div.bg-ink.rounded-2xl,
-html[data-theme="spatial"] div.bg-ink.rounded-3xl,
-html[data-theme="spatial"] button.bg-ink {
-  background: linear-gradient(160deg, rgba(38, 44, 52, 0.78) 0%, rgba(16, 20, 26, 0.74) 100%);
-  backdrop-filter: blur(36px) saturate(160%);
-  -webkit-backdrop-filter: blur(36px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: 26px;
-  box-shadow:
-    0 24px 48px -16px rgba(10, 16, 24, 0.34),
-    inset 0 1px 0 rgba(255, 255, 255, 0.24);
-}
-
-/* Concentric crisp pill buttons for primary Volt accent actions */
-html[data-theme="spatial"] button.bg-volt,
-html[data-theme="spatial"] a.bg-volt,
-html[data-theme="spatial"] nav button.bg-volt {
-  background: linear-gradient(170deg, rgba(210, 248, 66, 0.94) 0%, rgba(188, 232, 34, 0.88) 100%);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.70);
-  box-shadow:
-    0 10px 22px -6px rgba(140, 180, 18, 0.38),
-    inset 0 1px 0 rgba(255, 255, 255, 0.78);
-}
-
-html[data-theme="spatial"] nav[aria-label="Primary navigation"] button {
+/* Nested sub-cards inside spatial glass cards */
+html[data-theme="spatial"] section.bg-surface div.bg-canvas.rounded-xl.border,
+html[data-theme="spatial"] form.bg-surface div.bg-canvas.rounded-xl.border,
+html[data-theme="spatial"] div.bg-surface.rounded-2xl div.bg-canvas.rounded-xl.border {
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.11);
   border-radius: 16px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
-html[data-theme="spatial"] nav[aria-label="Primary navigation"] button:not(.bg-volt):hover {
-  background: rgba(255, 255, 255, 0.56);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.84);
+/* Sidebar preview switcher & account trigger card */
+html[data-theme="spatial"] aside div.bg-canvas.rounded-xl.border,
+html[data-theme="spatial"] aside button.bg-canvas.rounded-xl.border {
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 18px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09);
 }
 
-/* Detached floating Spatial Profile Drawer */
+/* Detached floating dark-glass Profile Drawer */
 html[data-theme="spatial"] .animate-rf-drawer {
   margin: 12px;
   height: calc(100% - 24px);
   border-radius: 28px;
-  border: 1px solid rgba(255, 255, 255, 0.74);
-  background: linear-gradient(170deg, rgba(250, 252, 255, 0.70) 0%, rgba(232, 238, 245, 0.54) 100%);
-  backdrop-filter: blur(40px) saturate(175%) brightness(1.04);
-  -webkit-backdrop-filter: blur(40px) saturate(175%) brightness(1.04);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: linear-gradient(
+    168deg,
+    rgba(22, 26, 34, 0.80) 0%,
+    rgba(11, 14, 19, 0.78) 100%
+  );
+  backdrop-filter: blur(42px) saturate(160%);
+  -webkit-backdrop-filter: blur(42px) saturate(160%);
   box-shadow:
-    0 32px 64px -16px rgba(17, 25, 36, 0.30),
-    inset 0 1px 0 rgba(255, 255, 255, 0.94);
+    0 34px 72px -16px rgba(0, 0, 0, 0.84),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
 
-/* Recessed nested planes inside spatial cards */
-html[data-theme="spatial"] section.bg-surface div.bg-canvas.rounded-xl.border,
-html[data-theme="spatial"] form.bg-surface div.bg-canvas.rounded-xl.border,
-html[data-theme="spatial"] div.bg-surface.rounded-2xl div.bg-canvas.rounded-xl.border {
-  background: rgba(255, 255, 255, 0.34);
-  border: 1px solid rgba(255, 255, 255, 0.56);
-  border-radius: 16px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+html[data-theme="spatial"] .animate-rf-drawer > div.bg-surface {
+  background: rgba(255, 255, 255, 0.04);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: none;
+  border-radius: 28px 28px 0 0;
 }
 
-/* Sidebar preview switcher panel blends softly as a floating recessed sub-pane */
-html[data-theme="spatial"] aside div.bg-canvas.rounded-xl.border {
-  background: rgba(255, 255, 255, 0.42);
-  border: 1px solid rgba(255, 255, 255, 0.64);
-  border-radius: 18px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.80);
+/* Neutralize hardcoded light tint alert/button surfaces inside dark Spatial UI */
+html[data-theme="spatial"] .bg-\[\#FFF8E6\] {
+  background-color: rgba(242, 214, 0, 0.12);
+  border-color: rgba(242, 214, 0, 0.30);
 }
 
+html[data-theme="spatial"] .text-\[\#6E5100\],
+html[data-theme="spatial"] .text-\[\#6E5100\]\/90 {
+  color: #FCE983;
+}
+
+html[data-theme="spatial"] .bg-\[\#FFF3F0\],
+html[data-theme="spatial"] .bg-\[\#FFF0EC\],
+html[data-theme="spatial"] .hover\:bg-\[\#FFF3F0\]:hover,
+html[data-theme="spatial"] .hover\:bg-\[\#FFE5DE\]:hover {
+  background-color: rgba(255, 148, 66, 0.16);
+}
+
+html[data-theme="spatial"] .bg-white.border {
+  background-color: rgba(255, 255, 255, 0.10);
+  color: #F5F7FA;
+  border-color: rgba(255, 255, 255, 0.20);
+}
+
+/* Toast notifications tuned for dark glass */
+html[data-theme="spatial"] .rf-toast-celebration {
+  background: linear-gradient(155deg, rgba(28, 33, 42, 0.90), rgba(14, 17, 23, 0.94));
+  border-color: rgba(242, 214, 0, 0.45);
+  color: #F5F7FA;
+  backdrop-filter: blur(28px);
+  -webkit-backdrop-filter: blur(28px);
+}
+
+html[data-theme="spatial"] .rf-toast-error {
+  background: rgba(44, 22, 16, 0.90);
+  border-color: rgba(255, 148, 66, 0.48);
+  color: #FFD2AE;
+  backdrop-filter: blur(28px);
+  -webkit-backdrop-filter: blur(28px);
+}
+
+html[data-theme="spatial"] .rf-toast-info {
+  background: rgba(22, 26, 34, 0.88);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #F5F7FA;
+  backdrop-filter: blur(28px);
+  -webkit-backdrop-filter: blur(28px);
+}
+
+/* Spatial toggle switches */
 html[data-theme="spatial"] button[role="switch"][aria-checked="false"] {
-  background: rgba(17, 25, 36, 0.16);
-  box-shadow: inset 0 1.5px 3px rgba(17, 25, 36, 0.16);
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+
+html[data-theme="spatial"] button[role="switch"][aria-checked="true"] {
+  background: rgba(242, 214, 0, 0.28);
+  border: 1px solid rgba(242, 214, 0, 0.58);
+}
+
+html[data-theme="spatial"] button[role="switch"][aria-checked="true"] > span {
+  top: 1px;
+  left: 1px;
+  background-color: #F2D600;
+  box-shadow: 0 0 10px rgba(242, 214, 0, 0.55);
+}
+
+/* Subtle warm scrim alignment on Home hero photo inside dark spatial glass */
+html[data-theme="spatial"] section.bg-ink img {
+  opacity: 0.40;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html[data-theme="spatial"] main > div > *,
+  html[data-theme="spatial"] .rf-spatial-env-img {
+    animation: none;
+    transition: none;
+  }
+
   html[data-theme="spatial"] section.bg-surface:hover,
   html[data-theme="spatial"] form.bg-surface:hover,
   html[data-theme="spatial"] article.bg-surface:hover,
   html[data-theme="spatial"] button.bg-surface:hover,
-  html[data-theme="spatial"] button.bg-canvas.border:hover {
+  html[data-theme="spatial"] button.bg-canvas:hover,
+  html[data-theme="spatial"] button.bg-canvas.border:hover,
+  html[data-theme="spatial"] button.bg-volt:hover,
+  html[data-theme="spatial"] button.bg-ink:hover {
     transform: none;
   }
 }

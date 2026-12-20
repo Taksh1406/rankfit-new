@@ -594,7 +594,7 @@ export function ProfileDrawer({
                 <div>
                   <p className="text-xs font-bold text-ink">Spatial UI preview</p>
                   <p className="text-[11px] text-ink-subtle leading-snug">
-                    Detached floating glass planes with calm depth and subtle lift.
+                    Dark cinematic environments, floating glass panels, and electric yellow accents.
                   </p>
                 </div>
               </div>

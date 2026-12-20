@@ -9,7 +9,7 @@ export function ProgressRing({
   size = 104,
   strokeWidth = 9,
   color = '#C8F135',
-  trackColor = 'rgba(20, 25, 22, 0.08)',
+  trackColor = 'var(--rf-ring-track, rgba(20, 25, 22, 0.08))',
   children,
 }: {
   value: number;
@@ -35,6 +35,7 @@ export function ProgressRing({
           fill="none"
           stroke={trackColor}
           strokeWidth={strokeWidth}
+          className="rf-ring-track"
         />
         <circle
           cx={size / 2}
@@ -44,6 +45,7 @@ export function ProgressRing({
           stroke={color}
           strokeWidth={strokeWidth}
           strokeLinecap="round"
+          className="rf-ring-value"
           strokeDasharray={circumference}
           strokeDashoffset={offset}
           style={{transition: 'stroke-dashoffset 450ms cubic-bezier(0.16, 1, 0.3, 1)'}}
@@ -61,8 +63,8 @@ export function InteractiveBarChart({
   subtitle,
   data,
   unit = '',
-  color = '#141916',
-  accentColor = '#C8F135',
+  color = 'var(--rf-chart-bar, #141916)',
+  accentColor = 'var(--rf-chart-accent, #C8F135)',
   emptyMessage = 'Log entries to build this chart.',
 }: {
   title: string;
@@ -133,15 +135,15 @@ export function InteractiveBarChart({
                       <div className="w-full h-full flex items-center justify-center text-[11px] font-mono text-ink-subtle/60">—</div>
                     ) : item.value === 0 ? (
                       <div
-                        className="w-full rounded-sm transition-all duration-300"
+                        className="w-full rounded-sm transition-all duration-300 rf-chart-zero"
                         style={{
                           height: '3px',
-                          backgroundColor: isHover ? accentColor : 'rgba(20, 25, 22, 0.14)',
+                          backgroundColor: isHover ? accentColor : 'var(--rf-chart-zero, rgba(20, 25, 22, 0.14))',
                         }}
                       />
                     ) : (
                       <div
-                        className="w-full rounded-md transition-all duration-300"
+                        className={`w-full rounded-md transition-all duration-300 rf-chart-bar ${isHover || isPeak ? 'rf-chart-bar-peak' : ''}`}
                         style={{
                           height: `${heightPct}%`,
                           backgroundColor: isHover || isPeak ? accentColor : color,
@@ -231,10 +233,10 @@ export function ToastBanner({
         role={isError ? 'alert' : 'status'}
         className={`flex items-center gap-3 rounded-2xl px-4 py-3 shadow-lg border ${
           isCelebration
-            ? 'bg-ink text-white border-ink'
+            ? 'bg-ink text-white border-ink rf-toast-celebration'
             : isError
-              ? 'bg-[#FFF3F0] text-[#9E2A12] border-[#F6C8BC]'
-              : 'bg-surface text-ink border-line'
+              ? 'bg-[#FFF3F0] text-[#9E2A12] border-[#F6C8BC] rf-toast-error'
+              : 'bg-surface text-ink border-line rf-toast-info'
         }`}
       >
         <div

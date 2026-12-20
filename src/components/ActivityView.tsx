@@ -1,5 +1,5 @@
 import React, {useEffect, useMemo, useState} from 'react';
-import {Check, Footprints, Plus, RefreshCw, Trophy} from 'lucide-react';
+import {Check, Footprints, Plus, Trophy} from 'lucide-react';
 import type {RankFitState, WalkingChallengeSelection} from '../types/rankfit';
 import {
   getAchievementProgress,
@@ -34,6 +34,13 @@ export function ActivityView({
   useEffect(() => {
     setGoalDraft(String(state.stepGoal));
   }, [state.stepGoal]);
+
+  // Automatically sync Health Connect steps whenever the Activity tab is opened
+  useEffect(() => {
+    if (isAndroidBridge && onRequestHealthConnectSync) {
+      onRequestHealthConnectSync();
+    }
+  }, [isAndroidBridge, onRequestHealthConnectSync]);
 
   const stats = useMemo(
     () => getStepAnalytics(state.stepDays, state.stepGoal, currentDate),
@@ -74,26 +81,14 @@ export function ActivityView({
 
   return (
     <div className="space-y-6 animate-rf-view">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-        <div>
-          <p className="text-xs font-medium text-ink-subtle">Daily movement</p>
-          <h1 className="text-3xl font-extrabold text-ink tracking-tight mt-1">Activity</h1>
-          <p className="text-xs text-ink-muted mt-1">
-            {isAndroidBridge
-              ? 'Connected to Android Health Connect — sync anytime or log extra walks below.'
-              : 'Health Connect syncs automatically inside the RankFit Android app. You can also log walks here.'}
-          </p>
-        </div>
-        {isAndroidBridge && onRequestHealthConnectSync && (
-          <button
-            type="button"
-            onClick={() => onRequestHealthConnectSync()}
-            className="h-10 px-4 rounded-xl bg-ink text-volt text-xs font-bold inline-flex items-center justify-center gap-2 hover:bg-ink/90 whitespace-nowrap shrink-0"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            Sync Health Connect
-          </button>
-        )}
+      <div>
+        <p className="text-xs font-medium text-ink-subtle">Daily movement</p>
+        <h1 className="text-3xl font-extrabold text-ink tracking-tight mt-1">Activity</h1>
+        <p className="text-xs text-ink-muted mt-1">
+          {isAndroidBridge
+            ? 'Steps update automatically from Health Connect whenever you open RankFit or Activity.'
+            : 'Steps update automatically from Health Connect in the RankFit Android app. You can also log walks here.'}
+        </p>
       </div>
 
       {/* Main Step Gauge + Quick Add */}
