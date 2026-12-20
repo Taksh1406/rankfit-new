@@ -341,12 +341,18 @@ export const lastForExercise = (sets: WorkoutSet[], exercise: string): WorkoutSe
   return undefined;
 };
 
+const RANK_STANDARDS: Record<string, number> = {
+  benchpress: 1,
+  barbellbenchpress: 1,
+  squat: 1.4,
+  backsquat: 1.4,
+  deadlift: 1.7,
+  conventionaldeadlift: 1.7,
+};
+
 const getRankMultiplier = (exercise: string): number => {
   const name = normalizeExerciseName(exercise);
-  if (name.includes('bench')) return 1;
-  if (name.includes('squat')) return 1.4;
-  if (name.includes('deadlift')) return 1.7;
-  return 0;
+  return RANK_STANDARDS[name] ?? 0;
 };
 
 export const rankInfoForExercise = (
@@ -361,7 +367,13 @@ export const rankInfoForExercise = (
 
   let best = 0;
   sets.forEach(set => {
-    if (isValidWorkoutSet(set) && normalizeExerciseName(set.ex) === target && set.w > 0) {
+    if (
+      isValidWorkoutSet(set) &&
+      normalizeExerciseName(set.ex) === target &&
+      set.w > 0 &&
+      set.r >= 1 &&
+      set.r <= ESTIMATED_ONE_RM_MAX_REPS
+    ) {
       const est = set.w * (1 + set.r / 30);
       if (Number.isFinite(est)) best = Math.max(best, est);
     }
@@ -1267,8 +1279,13 @@ export const getWorkoutStreaks = (xpEvents: XpEvent[], schedule: Record<string, 
   let longest = 0;
   for (let d = first; d <= asOfDate; d = addDays(d, 1)) {
     if (scheduled.has(getWeekdayFromDate(d))) {
-      active = completed.has(d) ? active + 1 : 0;
-      longest = Math.max(longest, active);
+      if (completed.has(d)) {
+        active += 1;
+        longest = Math.max(longest, active);
+      } else if (d < asOfDate) {
+        // Skip today if it hasn't been finished yet so the streak stays alive until end of day
+        active = 0;
+      }
     }
   }
   return {current: active, longest, hasSchedule: true};
@@ -1725,11 +1742,24 @@ export const normalizeState = (raw: unknown): RankFitState => {
     }
   }
 
-  const xpEvents: XpEvent[] = Array.isArray(src.xpEvents)
-    ? src.xpEvents.filter(
-        e => e && typeof e.id === 'string' && isValidDate(e.date) && Number.isFinite(e.points) && e.points >= 0
-      )
-    : [];
+  const seenXpIds = new Set<string>();
+  const xpEvents: XpEvent[] = [];
+  if (Array.isArray(src.xpEvents)) {
+    for (const e of src.xpEvents) {
+      if (
+        e &&
+        typeof e.id === 'string' &&
+        e.id.length > 0 &&
+        !seenXpIds.has(e.id) &&
+        isValidDate(e.date) &&
+        Number.isFinite(e.points) &&
+        e.points >= 0
+      ) {
+        seenXpIds.add(e.id);
+        xpEvents.push(e);
+      }
+    }
+  }
 
   const stepDays = Array.isArray(src.stepDays) ? normalizeStepRecords(src.stepDays) : [];
   const stepGoal = validateStepGoal(src.stepGoal) || DEFAULT_STEP_GOAL;

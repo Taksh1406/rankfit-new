@@ -18,6 +18,7 @@ import {
 } from '../utils/rankfitLogic';
 import {InteractiveBarChart, ProgressRing} from './SvgCharts';
 import {LiveMealScanner} from './LiveMealScanner';
+import {aiFetch} from '../lib/aiFetch';
 
 const BOWL_IMAGE = '/src/assets/images/rankfit_fuel_bowl_1797623419853.jpg';
 
@@ -99,6 +100,16 @@ export function FuelView({
   const [bowlImgFailed, setBowlImgFailed] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const prevCurrentDateRef = useRef(currentDate);
+
+  // Advance selectedDate seamlessly across midnight when the user was viewing "today"
+  useEffect(() => {
+    const prevToday = prevCurrentDateRef.current;
+    if (prevToday !== currentDate) {
+      setSelectedDate(cur => (cur === prevToday ? currentDate : cur));
+      prevCurrentDateRef.current = currentDate;
+    }
+  }, [currentDate]);
 
   // FIX: Keep targetDraft synced whenever profile or saved targets change externally
   useEffect(() => {
@@ -194,10 +205,10 @@ export function FuelView({
     setPhotoAnalysisStatus(null);
     try {
       const {base64, mimeType} = await compressImageToJpeg(photoFile);
-      const res = await fetch('/api/ai/analyze-meal-photo', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({imageBase64: base64, mimeType, note: photoNote.trim()}),
+      const res = await aiFetch('/api/ai/analyze-meal-photo', {
+        imageBase64: base64,
+        mimeType,
+        note: photoNote.trim(),
       });
       const data = (await res.json().catch(() => ({}))) as {
         name?: string;

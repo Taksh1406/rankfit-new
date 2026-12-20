@@ -2,19 +2,26 @@ import {
   collection,
   deleteDoc,
   doc,
+  documentId,
   getDoc,
   getDocs,
   limit,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
+  startAfter,
   where,
   writeBatch,
   type FieldValue,
+  type Query,
+  type QueryDocumentSnapshot,
+  type QuerySnapshot,
 } from 'firebase/firestore';
 import type {
   MealCategory,
   MealEntry,
+  MealSource,
   NutritionDayType,
   NutritionGoalId,
   NutritionTargetProfiles,
@@ -28,6 +35,7 @@ import type {
 } from '../types/rankfit';
 import {
   DEFAULT_NUTRITION_TARGETS,
+  DEFAULT_STEP_GOAL,
   isValidDate,
   normalizeState,
   stripLegacyDemoData,
@@ -40,16 +48,55 @@ const MAX_BATCH_OPS = 400;
 const QUERY_LIMIT = 500;
 const USER_SUBCOLLECTIONS = ['sets', 'meals', 'stepDays', 'xpEvents', 'challenges'] as const;
 type UserSubcollection = (typeof USER_SUBCOLLECTIONS)[number];
+const VALID_MEAL_SOURCES: ReadonlySet<MealSource> = new Set([
+  'manual',
+  'photo-estimate',
+  'assistant-estimate',
+  'previous-log',
+]);
 
-async function listOwnedSubcollection(uid: string, sub: UserSubcollection) {
+// Cache profile doc createdAt timestamps in memory per UID so delta updates avoid redundant reads
+const profileCreatedAtCache = new Map<string, unknown>();
+
+/**
+ * Fetches every document in an owner-scoped subcollection using cursor pagination
+ * (orderBy(documentId()) + startAfter(lastDoc)) so accounts with >500 sets/meals/XP events
+ * are never truncated.
+ */
+async function listOwnedSubcollection(uid: string, sub: UserSubcollection): Promise<QueryDocumentSnapshot[]> {
   const path = `users/${uid}/${sub}`;
+  const allDocs: QueryDocumentSnapshot[] = [];
+  let cursor: QueryDocumentSnapshot | null = null;
   try {
-    return await getDocs(
-      query(collection(db, 'users', uid, sub), where('ownerId', '==', uid), limit(QUERY_LIMIT))
-    );
+    while (true) {
+      const q: Query = cursor
+        ? query(
+            collection(db, 'users', uid, sub),
+            where('ownerId', '==', uid),
+            orderBy(documentId()),
+            startAfter(cursor),
+            limit(QUERY_LIMIT)
+          )
+        : query(
+            collection(db, 'users', uid, sub),
+            where('ownerId', '==', uid),
+            orderBy(documentId()),
+            limit(QUERY_LIMIT)
+          );
+      const snap: QuerySnapshot = await getDocs(q);
+      allDocs.push(...snap.docs);
+      if (snap.docs.length < QUERY_LIMIT) break;
+      cursor = snap.docs[snap.docs.length - 1];
+    }
+    return allDocs;
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
+}
+
+export function clearCloudCaches(uid?: string): void {
+  if (uid) profileCreatedAtCache.delete(uid);
+  else profileCreatedAtCache.clear();
 }
 
 export function toDocId(raw: string): string {
@@ -114,6 +161,26 @@ function deserializeWalkingChallenge(raw: unknown): WalkingChallengeSelection | 
   return {weekStart, id, goal};
 }
 
+function profileComparableSignature(state: RankFitState): string {
+  return JSON.stringify({
+    p: state.p,
+    nutritionGoal: state.nutritionGoal,
+    nutritionTargets: state.nutritionTargets,
+    nutritionDayOverrides: state.nutritionDayOverrides,
+    schedule: state.schedule,
+    stepGoal: state.stepGoal,
+    stepTrackingStartedOn: state.stepTrackingStartedOn,
+    walkingChallenge: state.walkingChallenge,
+    challengeFrequency: state.challengeFrequency,
+    challengeStartDate: state.challengeStartDate,
+    challengeCycle: state.challengeCycle,
+  });
+}
+
+function stableJson(v: unknown): string {
+  return JSON.stringify(v ?? null);
+}
+
 export function buildProfilePayload(
   state: RankFitState,
   uid: string,
@@ -141,7 +208,7 @@ export function buildProfilePayload(
     rest: sanitizeTargets(state.nutritionTargets?.rest, DEFAULT_NUTRITION_TARGETS),
   };
 
-  const payload: Record<string, unknown> = {
+  return {
     ownerId: uid,
     name: clampStr(state.p.name, 80),
     sex: state.p.sex === 'f' ? 'f' : 'm',
@@ -160,7 +227,7 @@ export function buildProfilePayload(
     nutritionTargets,
     nutritionDayOverrides: safeOverrides,
     schedule: safeSchedule,
-    stepGoal: clampNum(state.stepGoal, 1, 200000, 8000),
+    stepGoal: clampNum(state.stepGoal, 1, 200000, DEFAULT_STEP_GOAL),
     stepTrackingStartedOn:
       state.stepTrackingStartedOn && isValidDate(state.stepTrackingStartedOn)
         ? state.stepTrackingStartedOn
@@ -175,8 +242,6 @@ export function buildProfilePayload(
     createdAt: createdAt ?? serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
-
-  return payload;
 }
 
 export function buildSetPayload(setItem: WorkoutSet, uid: string, createdAt?: unknown): Record<string, unknown> {
@@ -229,6 +294,9 @@ export function buildMealPayload(meal: MealEntry, uid: string, createdAt?: unkno
   if (typeof meal.estimated === 'boolean') {
     payload.estimated = meal.estimated;
   }
+  if (meal.source && VALID_MEAL_SOURCES.has(meal.source)) {
+    payload.source = meal.source;
+  }
 
   return payload;
 }
@@ -245,10 +313,10 @@ export function buildStepPayload(rec: StepRecord, uid: string, createdAt?: unkno
     ownerId: uid,
     date: rec.date,
     steps: clampInt(rec.steps, 0, 300000, 0),
-    goalAtSync: clampInt(rec.goalAtSync, 1, 200000, 8000),
+    goalAtSync: clampInt(rec.goalAtSync, 1, 200000, DEFAULT_STEP_GOAL),
     source,
     syncedAt: clampStr(rec.syncedAt || new Date().toISOString(), 40),
-    rewardEligible: Boolean(rec.rewardEligible),
+    rewardEligible: source === 'health-connect' && Boolean(rec.rewardEligible),
     createdAt: createdAt ?? serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
@@ -289,6 +357,20 @@ export function buildChallengePayload(
   };
 }
 
+async function getProfileCreatedAt(uid: string): Promise<{exists: boolean; createdAt: unknown}> {
+  if (profileCreatedAtCache.has(uid)) {
+    return {exists: true, createdAt: profileCreatedAtCache.get(uid)};
+  }
+  const userRef = doc(db, 'users', uid);
+  const snap = await getDoc(userRef);
+  if (snap.exists()) {
+    const createdAt = snap.data().createdAt;
+    if (createdAt !== undefined) profileCreatedAtCache.set(uid, createdAt);
+    return {exists: true, createdAt};
+  }
+  return {exists: false, createdAt: undefined};
+}
+
 export async function loadCloudState(uid: string): Promise<{
   exists: boolean;
   state: RankFitState | null;
@@ -309,7 +391,11 @@ export async function loadCloudState(uid: string): Promise<{
   }
 
   const userData = userSnap.data();
-  const [setsSnap, mealsSnap, stepsSnap, xpSnap, chalSnap] = await Promise.all([
+  if (userData.createdAt !== undefined) {
+    profileCreatedAtCache.set(uid, userData.createdAt);
+  }
+
+  const [setDocs, mealDocs, stepDocs, xpDocs, chalDocs] = await Promise.all([
     listOwnedSubcollection(uid, 'sets'),
     listOwnedSubcollection(uid, 'meals'),
     listOwnedSubcollection(uid, 'stepDays'),
@@ -317,115 +403,118 @@ export async function loadCloudState(uid: string): Promise<{
     listOwnedSubcollection(uid, 'challenges'),
   ]);
 
-    const sets: WorkoutSet[] = setsSnap.docs.map(d => {
-      const data = d.data();
-      return {
-        id: d.id,
-        d: String(data.d || today()),
-        ex: String(data.ex || ''),
-        w: Number(data.w ?? 0),
-        r: Number(data.r ?? 1),
-      };
-    });
-
-    const meals: MealEntry[] = mealsSnap.docs.map(d => {
-      const data = d.data();
-      const entry: MealEntry = {
-        id: d.id,
-        d: String(data.d || today()),
-        name: String(data.name || ''),
-        kcal: Number(data.kcal ?? 0),
-      };
-      if (data.category) entry.category = data.category as MealCategory;
-      if (typeof data.servingQuantity === 'number') entry.servingQuantity = data.servingQuantity;
-      if (typeof data.servingUnit === 'string') entry.servingUnit = data.servingUnit;
-      if (typeof data.protein === 'number') entry.protein = data.protein;
-      if (typeof data.carbohydrates === 'number') entry.carbohydrates = data.carbohydrates;
-      if (typeof data.fat === 'number') entry.fat = data.fat;
-      if (typeof data.fiber === 'number') entry.fiber = data.fiber;
-      if (typeof data.estimated === 'boolean') entry.estimated = data.estimated;
-      return entry;
-    });
-
-    const stepDays: StepRecord[] = stepsSnap.docs.map(d => {
-      const data = d.data();
-      const src =
-        data.source === 'health-connect'
-          ? 'health-connect'
-          : data.source === 'manual-demo'
-            ? 'sample'
-            : 'browser-log';
-      return {
-        date: String(data.date || d.id),
-        steps: Number(data.steps ?? 0),
-        goalAtSync: Number(data.goalAtSync ?? userData.stepGoal ?? 8000),
-        source: src,
-        syncedAt: String(data.syncedAt || new Date().toISOString()),
-        rewardEligible: Boolean(data.rewardEligible),
-      };
-    });
-
-    const xpEvents: XpEvent[] = xpSnap.docs.map(d => {
-      const data = d.data();
-      return {
-        id: String(data.logicalId || d.id),
-        kind: String(data.kind || 'xp'),
-        date: String(data.date || today()),
-        points: Number(data.points ?? 0),
-        label: String(data.label || ''),
-      };
-    });
-
-    const challenges: WeightChallenge[] = chalSnap.docs.map(d => {
-      const data = d.data();
-      return {
-        id: String(data.logicalId || d.id),
-        ex: String(data.ex || ''),
-        weight: Number(data.weight ?? 0),
-        reps: Number(data.reps ?? 1),
-        startDate: String(data.startDate || today()),
-      };
-    });
-
-    const rawAssembled = {
-      p: {
-        name: userData.name || '',
-        sex: userData.sex === 'f' ? 'f' : 'm',
-        age: userData.age || '',
-        h: userData.h || '',
-        w: userData.w || '',
-        act: userData.act ?? 1.55,
-        goal: userData.goal ?? 0,
-        maintenanceEstimateEnabled: Boolean(userData.maintenanceEstimateEnabled),
-      },
-      sets,
-      meals,
-      nutritionGoal: (userData.nutritionGoal as NutritionGoalId) || 'general-fitness',
-      nutritionTargets: userData.nutritionTargets,
-      nutritionDayOverrides: userData.nutritionDayOverrides || {},
-      stepGoal: userData.stepGoal ?? 8000,
-      stepDays,
-      stepTrackingStartedOn: userData.stepTrackingStartedOn ?? null,
-      walkingChallenge: deserializeWalkingChallenge(userData.walkingChallenge),
-      schedule: userData.schedule || {},
-      xpEvents,
-      challengeFrequency: userData.challengeFrequency === 14 ? 14 : 7,
-      challengeStartDate: userData.challengeStartDate ?? null,
-      challengeCycle: userData.challengeCycle ?? 0,
-      challenges,
+  const sets: WorkoutSet[] = setDocs.map(d => {
+    const data = d.data();
+    return {
+      id: d.id,
+      d: String(data.d || today()),
+      ex: String(data.ex || ''),
+      w: Number(data.w ?? 0),
+      r: Number(data.r ?? 1),
     };
-    const {cleaned, hadLegacyDemo, onlyDemoData} = stripLegacyDemoData(rawAssembled);
-    const assembled = normalizeState(cleaned);
+  });
 
-    return {exists: true, state: assembled, hadLegacyDemo, onlyDemoData};
+  const meals: MealEntry[] = mealDocs.map(d => {
+    const data = d.data();
+    const entry: MealEntry = {
+      id: d.id,
+      d: String(data.d || today()),
+      name: String(data.name || ''),
+      kcal: Number(data.kcal ?? 0),
+    };
+    if (data.category) entry.category = data.category as MealCategory;
+    if (typeof data.servingQuantity === 'number') entry.servingQuantity = data.servingQuantity;
+    if (typeof data.servingUnit === 'string') entry.servingUnit = data.servingUnit;
+    if (typeof data.protein === 'number') entry.protein = data.protein;
+    if (typeof data.carbohydrates === 'number') entry.carbohydrates = data.carbohydrates;
+    if (typeof data.fat === 'number') entry.fat = data.fat;
+    if (typeof data.fiber === 'number') entry.fiber = data.fiber;
+    if (typeof data.estimated === 'boolean') entry.estimated = data.estimated;
+    if (typeof data.source === 'string' && VALID_MEAL_SOURCES.has(data.source as MealSource)) {
+      entry.source = data.source as MealSource;
+    }
+    return entry;
+  });
+
+  const stepDays: StepRecord[] = stepDocs.map(d => {
+    const data = d.data();
+    const src =
+      data.source === 'health-connect'
+        ? 'health-connect'
+        : data.source === 'manual-demo'
+          ? 'sample'
+          : 'browser-log';
+    return {
+      date: String(data.date || d.id),
+      steps: Number(data.steps ?? 0),
+      goalAtSync: Number(data.goalAtSync ?? userData.stepGoal ?? DEFAULT_STEP_GOAL),
+      source: src,
+      syncedAt: String(data.syncedAt || new Date().toISOString()),
+      rewardEligible: src === 'health-connect' && Boolean(data.rewardEligible),
+    };
+  });
+
+  const xpEvents: XpEvent[] = xpDocs.map(d => {
+    const data = d.data();
+    return {
+      id: String(data.logicalId || d.id),
+      kind: String(data.kind || 'xp'),
+      date: String(data.date || today()),
+      points: Number(data.points ?? 0),
+      label: String(data.label || ''),
+    };
+  });
+
+  const challenges: WeightChallenge[] = chalDocs.map(d => {
+    const data = d.data();
+    return {
+      id: String(data.logicalId || d.id),
+      ex: String(data.ex || ''),
+      weight: Number(data.weight ?? 0),
+      reps: Number(data.reps ?? 1),
+      startDate: String(data.startDate || today()),
+    };
+  });
+
+  const rawAssembled = {
+    p: {
+      name: userData.name || '',
+      sex: userData.sex === 'f' ? 'f' : 'm',
+      age: userData.age || '',
+      h: userData.h || '',
+      w: userData.w || '',
+      act: userData.act ?? 1.55,
+      goal: userData.goal ?? 0,
+      maintenanceEstimateEnabled: Boolean(userData.maintenanceEstimateEnabled),
+    },
+    sets,
+    meals,
+    nutritionGoal: (userData.nutritionGoal as NutritionGoalId) || 'general-fitness',
+    nutritionTargets: userData.nutritionTargets,
+    nutritionDayOverrides: userData.nutritionDayOverrides || {},
+    stepGoal: userData.stepGoal ?? DEFAULT_STEP_GOAL,
+    stepDays,
+    stepTrackingStartedOn: userData.stepTrackingStartedOn ?? null,
+    walkingChallenge: deserializeWalkingChallenge(userData.walkingChallenge),
+    schedule: userData.schedule || {},
+    xpEvents,
+    challengeFrequency: userData.challengeFrequency === 14 ? 14 : 7,
+    challengeStartDate: userData.challengeStartDate ?? null,
+    challengeCycle: userData.challengeCycle ?? 0,
+    challenges,
+  };
+  const {cleaned, hadLegacyDemo, onlyDemoData} = stripLegacyDemoData(rawAssembled);
+  const assembled = normalizeState(cleaned);
+
+  return {exists: true, state: assembled, hadLegacyDemo, onlyDemoData};
 }
 
 export async function clearCloudUserData(uid: string): Promise<void> {
   const userPath = `users/${uid}`;
   const refs: ReturnType<typeof doc>[] = [];
   for (const sub of USER_SUBCOLLECTIONS) {
-    const snap = await listOwnedSubcollection(uid, sub);
-    snap.docs.forEach(d => refs.push(d.ref));
+    const docs = await listOwnedSubcollection(uid, sub);
+    docs.forEach(d => refs.push(d.ref));
   }
   try {
     for (let i = 0; i < refs.length; i += MAX_BATCH_OPS) {
@@ -434,15 +523,165 @@ export async function clearCloudUserData(uid: string): Promise<void> {
       await batch.commit();
     }
     await deleteDoc(doc(db, 'users', uid));
+    profileCreatedAtCache.delete(uid);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, userPath);
   }
 }
 
+type WriteOp =
+  | {kind: 'set'; ref: ReturnType<typeof doc>; data: Record<string, unknown>}
+  | {kind: 'delete'; ref: ReturnType<typeof doc>};
+
+async function commitOps(ops: WriteOp[]): Promise<void> {
+  for (let i = 0; i < ops.length; i += MAX_BATCH_OPS) {
+    const batch = writeBatch(db);
+    for (const op of ops.slice(i, i + MAX_BATCH_OPS)) {
+      if (op.kind === 'set') batch.set(op.ref, op.data as Record<string, FieldValue | unknown>);
+      else batch.delete(op.ref);
+    }
+    await batch.commit();
+  }
+}
+
 /**
- * Replaces the user's cloud snapshot atomically (chunked to respect Firestore 500-op batch limits).
- * Preserves existing createdAt on profile update so strict firestore.rules immutability passes.
- * Note: xpEvents are append-only in rules; existing xpEvent doc IDs are skipped rather than overwritten.
+ * Delta-syncs ONLY documents that changed, were added, or were explicitly deleted
+ * between prevState and nextState.
+ *
+ * - Never scans full collections on edits (cuts Firestore read/write quota burn drastically).
+ * - Never deletes cloud documents added by another device that simply weren't in local state.
+ */
+export async function syncDeltaToCloud(
+  uid: string,
+  prevState: RankFitState,
+  nextState: RankFitState
+): Promise<number> {
+  const userPath = `users/${uid}`;
+  const userRef = doc(db, 'users', uid);
+
+  try {
+    const ops: WriteOp[] = [];
+    const {exists: profileExists, createdAt: cachedProfileCreatedAt} = await getProfileCreatedAt(uid);
+    const profileChanged = !profileExists || profileComparableSignature(prevState) !== profileComparableSignature(nextState);
+
+    if (profileChanged) {
+      ops.push({kind: 'set', ref: userRef, data: buildProfilePayload(nextState, uid, cachedProfileCreatedAt)});
+    }
+
+    // Sets delta
+    const prevSets = new Map(prevState.sets.map(s => [toDocId(s.id), s]));
+    const nextSets = new Map(nextState.sets.map(s => [toDocId(s.id), s]));
+    for (const [id, nextSet] of nextSets) {
+      const prevSet = prevSets.get(id);
+      if (!prevSet || stableJson(prevSet) !== stableJson(nextSet)) {
+        const ref = doc(db, 'users', uid, 'sets', id);
+        let createdAt: unknown;
+        if (prevSet) {
+          const snap = await getDoc(ref);
+          createdAt = snap.exists() ? snap.data().createdAt : undefined;
+        }
+        ops.push({kind: 'set', ref, data: buildSetPayload(nextSet, uid, createdAt)});
+      }
+    }
+    for (const oldId of prevSets.keys()) {
+      if (!nextSets.has(oldId)) {
+        ops.push({kind: 'delete', ref: doc(db, 'users', uid, 'sets', oldId)});
+      }
+    }
+
+    // Meals delta
+    const prevMeals = new Map(prevState.meals.map(m => [toDocId(m.id), m]));
+    const nextMeals = new Map(nextState.meals.map(m => [toDocId(m.id), m]));
+    for (const [id, nextMeal] of nextMeals) {
+      const prevMeal = prevMeals.get(id);
+      if (!prevMeal || stableJson(prevMeal) !== stableJson(nextMeal)) {
+        const ref = doc(db, 'users', uid, 'meals', id);
+        let createdAt: unknown;
+        if (prevMeal) {
+          const snap = await getDoc(ref);
+          createdAt = snap.exists() ? snap.data().createdAt : undefined;
+        }
+        const data = buildMealPayload(nextMeal, uid, createdAt);
+        if (data) ops.push({kind: 'set', ref, data});
+      }
+    }
+    for (const oldId of prevMeals.keys()) {
+      if (!nextMeals.has(oldId)) {
+        ops.push({kind: 'delete', ref: doc(db, 'users', uid, 'meals', oldId)});
+      }
+    }
+
+    // Steps delta (check existing doc before writing so createdAt stays immutable on updates)
+    const prevSteps = new Map(prevState.stepDays.map(r => [r.date, r]));
+    const nextSteps = new Map(nextState.stepDays.map(r => [r.date, r]));
+    for (const [date, nextRec] of nextSteps) {
+      const prevRec = prevSteps.get(date);
+      if (!prevRec || stableJson(prevRec) !== stableJson(nextRec)) {
+        const ref = doc(db, 'users', uid, 'stepDays', date);
+        const snap = await getDoc(ref);
+        const createdAt = snap.exists() ? snap.data().createdAt : undefined;
+        const data = buildStepPayload(nextRec, uid, createdAt);
+        if (data) ops.push({kind: 'set', ref, data});
+      }
+    }
+    for (const oldDate of prevSteps.keys()) {
+      if (!nextSteps.has(oldDate)) {
+        ops.push({kind: 'delete', ref: doc(db, 'users', uid, 'stepDays', oldDate)});
+      }
+    }
+
+    // XP events (append-only; only write brand-new events that don't already exist remotely)
+    const prevXpIds = new Set(prevState.xpEvents.map(e => toDocId(e.id)));
+    for (const ev of nextState.xpEvents) {
+      const id = toDocId(ev.id);
+      if (prevXpIds.has(id)) continue;
+      const ref = doc(db, 'users', uid, 'xpEvents', id);
+      const snap = await getDoc(ref);
+      if (snap.exists()) continue;
+      const data = buildXpEventPayload(ev, uid);
+      if (data) ops.push({kind: 'set', ref, data});
+    }
+
+    // Challenges delta
+    const prevChallenges = new Map(prevState.challenges.map(c => [toDocId(c.id), c]));
+    const nextChallenges = new Map(nextState.challenges.map(c => [toDocId(c.id), c]));
+    for (const [id, nextCh] of nextChallenges) {
+      const prevCh = prevChallenges.get(id);
+      if (!prevCh || stableJson(prevCh) !== stableJson(nextCh)) {
+        const ref = doc(db, 'users', uid, 'challenges', id);
+        let createdAt: unknown;
+        if (prevCh) {
+          const snap = await getDoc(ref);
+          createdAt = snap.exists() ? snap.data().createdAt : undefined;
+        }
+        const data = buildChallengePayload(nextCh, uid, createdAt);
+        if (data) ops.push({kind: 'set', ref, data});
+      }
+    }
+    for (const oldId of prevChallenges.keys()) {
+      if (!nextChallenges.has(oldId)) {
+        ops.push({kind: 'delete', ref: doc(db, 'users', uid, 'challenges', oldId)});
+      }
+    }
+
+    if (ops.length === 0) return 0;
+    await commitOps(ops);
+    if (!profileExists) {
+      const refreshed = await getDoc(userRef);
+      if (refreshed.exists() && refreshed.data().createdAt !== undefined) {
+        profileCreatedAtCache.set(uid, refreshed.data().createdAt);
+      }
+    }
+    return ops.length;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, userPath);
+  }
+}
+
+/**
+ * Non-destructive upsert of local state into Firestore (used for initial local-to-cloud backup
+ * and manual Sync button). Never deletes cloud documents that aren't present locally so two
+ * devices cannot accidentally wipe each other's history.
  */
 export async function pushFullStateToCloud(uid: string, state: RankFitState): Promise<void> {
   const userPath = `users/${uid}`;
@@ -462,70 +701,44 @@ export async function pushFullStateToCloud(uid: string, state: RankFitState): Pr
   const existingChallenges = new Map<string, unknown>();
 
   if (existingUser.exists()) {
-    const [xpSnap, setsSnap, mealsSnap, stepsSnap, chalSnap] = await Promise.all([
+    const [xpDocs, setDocs, mealDocs, stepDocs, chalDocs] = await Promise.all([
       listOwnedSubcollection(uid, 'xpEvents'),
       listOwnedSubcollection(uid, 'sets'),
       listOwnedSubcollection(uid, 'meals'),
       listOwnedSubcollection(uid, 'stepDays'),
       listOwnedSubcollection(uid, 'challenges'),
     ]);
-    xpSnap.docs.forEach(d => existingXpIds.add(d.id));
-    setsSnap.docs.forEach(d => existingSets.set(d.id, d.data().createdAt));
-    mealsSnap.docs.forEach(d => existingMeals.set(d.id, d.data().createdAt));
-    stepsSnap.docs.forEach(d => existingSteps.set(d.id, d.data().createdAt));
-    chalSnap.docs.forEach(d => existingChallenges.set(d.id, d.data().createdAt));
+    xpDocs.forEach(d => existingXpIds.add(d.id));
+    setDocs.forEach(d => existingSets.set(d.id, d.data().createdAt));
+    mealDocs.forEach(d => existingMeals.set(d.id, d.data().createdAt));
+    stepDocs.forEach(d => existingSteps.set(d.id, d.data().createdAt));
+    chalDocs.forEach(d => existingChallenges.set(d.id, d.data().createdAt));
   }
 
   try {
-
-    type WriteOp =
-      | {kind: 'set'; ref: ReturnType<typeof doc>; data: Record<string, unknown>}
-      | {kind: 'delete'; ref: ReturnType<typeof doc>};
-
     const ops: WriteOp[] = [];
     ops.push({kind: 'set', ref: userRef, data: buildProfilePayload(state, uid, profileCreatedAt)});
 
-    const nextSetIds = new Set<string>();
     for (const s of state.sets) {
       const id = toDocId(s.id);
-      nextSetIds.add(id);
       ops.push({
         kind: 'set',
         ref: doc(db, 'users', uid, 'sets', id),
         data: buildSetPayload(s, uid, existingSets.get(id)),
       });
     }
-    for (const oldId of existingSets.keys()) {
-      if (!nextSetIds.has(oldId)) {
-        ops.push({kind: 'delete', ref: doc(db, 'users', uid, 'sets', oldId)});
-      }
-    }
 
-    const nextMealIds = new Set<string>();
     for (const m of state.meals) {
       const id = toDocId(m.id);
       const data = buildMealPayload(m, uid, existingMeals.get(id));
       if (!data) continue;
-      nextMealIds.add(id);
       ops.push({kind: 'set', ref: doc(db, 'users', uid, 'meals', id), data});
     }
-    for (const oldId of existingMeals.keys()) {
-      if (!nextMealIds.has(oldId)) {
-        ops.push({kind: 'delete', ref: doc(db, 'users', uid, 'meals', oldId)});
-      }
-    }
 
-    const nextStepDates = new Set<string>();
     for (const rec of state.stepDays) {
       const data = buildStepPayload(rec, uid, existingSteps.get(rec.date));
       if (!data) continue;
-      nextStepDates.add(rec.date);
       ops.push({kind: 'set', ref: doc(db, 'users', uid, 'stepDays', rec.date), data});
-    }
-    for (const oldDate of existingSteps.keys()) {
-      if (!nextStepDates.has(oldDate)) {
-        ops.push({kind: 'delete', ref: doc(db, 'users', uid, 'stepDays', oldDate)});
-      }
     }
 
     for (const ev of state.xpEvents) {
@@ -536,28 +749,17 @@ export async function pushFullStateToCloud(uid: string, state: RankFitState): Pr
       ops.push({kind: 'set', ref: doc(db, 'users', uid, 'xpEvents', id), data});
     }
 
-    const nextChalIds = new Set<string>();
     for (const ch of state.challenges) {
       const id = toDocId(ch.id);
       const data = buildChallengePayload(ch, uid, existingChallenges.get(id));
       if (!data) continue;
-      nextChalIds.add(id);
       ops.push({kind: 'set', ref: doc(db, 'users', uid, 'challenges', id), data});
-    }
-    for (const oldId of existingChallenges.keys()) {
-      if (!nextChalIds.has(oldId)) {
-        ops.push({kind: 'delete', ref: doc(db, 'users', uid, 'challenges', oldId)});
-      }
     }
 
     // First batch ALWAYS includes users/{uid} so existsAfter() passes in firestore.rules
-    for (let i = 0; i < ops.length; i += MAX_BATCH_OPS) {
-      const batch = writeBatch(db);
-      for (const op of ops.slice(i, i + MAX_BATCH_OPS)) {
-        if (op.kind === 'set') batch.set(op.ref, op.data as Record<string, FieldValue | unknown>);
-        else batch.delete(op.ref);
-      }
-      await batch.commit();
+    await commitOps(ops);
+    if (profileCreatedAt !== undefined) {
+      profileCreatedAtCache.set(uid, profileCreatedAt);
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, userPath);
@@ -571,6 +773,7 @@ export async function upsertCloudProfile(uid: string, state: RankFitState): Prom
     const snap = await getDoc(userRef);
     const createdAt = snap.exists() ? snap.data().createdAt : undefined;
     await setDoc(userRef, buildProfilePayload(state, uid, createdAt));
+    if (createdAt !== undefined) profileCreatedAtCache.set(uid, createdAt);
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, userPath);
   }

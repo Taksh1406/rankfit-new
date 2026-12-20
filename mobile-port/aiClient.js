@@ -7,11 +7,19 @@
  *   const meal = await analyzeMealPhoto('https://YOUR-RANKFIT-URL', base64String, 'image/jpeg', 'half bowl');
  */
 
-export async function parseWorkoutCommand(apiBaseUrl, command, recentExercises = []) {
+function buildHeaders(idToken) {
+  const headers = {'Content-Type': 'application/json'};
+  if (idToken) {
+    headers.Authorization = `Bearer ${idToken}`;
+  }
+  return headers;
+}
+
+export async function parseWorkoutCommand(apiBaseUrl, command, recentExercises = [], idToken = '') {
   const url = `${String(apiBaseUrl).replace(/\/$/, '')}/api/ai/parse-command`;
   const res = await fetch(url, {
     method: 'POST',
-    headers: {'Content-Type': 'application/json'},
+    headers: buildHeaders(idToken),
     body: JSON.stringify({command, recentExercises}),
   });
   const data = await res.json().catch(() => ({}));
@@ -21,11 +29,11 @@ export async function parseWorkoutCommand(apiBaseUrl, command, recentExercises =
   return data;
 }
 
-export async function analyzeMealPhoto(apiBaseUrl, imageBase64, mimeType = 'image/jpeg', note = '') {
+export async function analyzeMealPhoto(apiBaseUrl, imageBase64, mimeType = 'image/jpeg', note = '', idToken = '') {
   const url = `${String(apiBaseUrl).replace(/\/$/, '')}/api/ai/analyze-meal-photo`;
   const res = await fetch(url, {
     method: 'POST',
-    headers: {'Content-Type': 'application/json'},
+    headers: buildHeaders(idToken),
     body: JSON.stringify({imageBase64, mimeType, note}),
   });
   const data = await res.json().catch(() => ({}));
@@ -34,3 +42,4 @@ export async function analyzeMealPhoto(apiBaseUrl, imageBase64, mimeType = 'imag
   }
   return data;
 }
+

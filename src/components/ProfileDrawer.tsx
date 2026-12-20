@@ -1,33 +1,28 @@
 import React, {useEffect, useRef, useState} from 'react';
 import type {User} from 'firebase/auth';
 import {
-  Box,
   CheckCircle2,
   Cloud,
   CreditCard,
   Download,
-  Droplets,
   Eye,
   EyeOff,
-  Layers,
   Lock,
   LogOut,
   Mic,
   Palette,
   RefreshCw,
   RotateCcw,
-  Shapes,
   ShieldCheck,
-  Sparkles,
-  Square,
   Trash2,
   Upload,
   Volume2,
   X,
-  Zap,
 } from 'lucide-react';
 import type {AuthActionResult, CloudSyncStatus} from '../hooks/useRankFit';
+import type {PreviewTheme} from '../App';
 import type {Profile, RankFitState} from '../types/rankfit';
+import {ThemeSwatchPicker} from './ThemeSwatchPicker';
 import {
   estimateMaintenanceCalories,
   getScheduledDays,
@@ -49,7 +44,7 @@ export function ProfileDrawer({
   speakBack,
   onToggleSpeakBack,
   previewTheme,
-  onTogglePreviewTheme,
+  onSelectPreviewTheme,
   onSignOut,
   onSyncNow,
   onLinkOrSetPassword,
@@ -74,8 +69,8 @@ export function ProfileDrawer({
   onToggleWakeWord: () => void;
   speakBack: boolean;
   onToggleSpeakBack: () => void;
-  previewTheme: 'default' | 'neumorphic' | 'glassmorphic' | 'liquidglass' | 'spatial' | 'minimal' | 'claymorphic' | 'brutalist' | 'maximalist';
-  onTogglePreviewTheme: (theme: 'neumorphic' | 'glassmorphic' | 'liquidglass' | 'spatial' | 'minimal' | 'claymorphic' | 'brutalist' | 'maximalist') => void;
+  previewTheme: PreviewTheme;
+  onSelectPreviewTheme: (theme: PreviewTheme) => void;
   onSignOut: () => Promise<void>;
   onSyncNow: () => Promise<void>;
   onLinkOrSetPassword: (password: string) => Promise<AuthActionResult>;
@@ -500,236 +495,18 @@ export function ProfileDrawer({
           <section className="rounded-2xl bg-surface border border-line p-4 space-y-3.5">
             <h3 className="text-sm font-bold text-ink">Settings</h3>
 
-            {/* Neumorphism Preview Toggle */}
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-start gap-2.5 min-w-0">
-                <Layers className="w-4 h-4 text-ink shrink-0 mt-0.5" />
-                <div>
-                  <p className="text-xs font-bold text-ink">Neumorphism preview</p>
-                  <p className="text-[11px] text-ink-subtle leading-snug">
-                    Soft sculpted clay look. Only one preview runs at a time.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={previewTheme === 'neumorphic'}
-                aria-label="Toggle neumorphism preview"
-                onClick={() => onTogglePreviewTheme('neumorphic')}
-                className={`w-11 h-6 rounded-full transition-colors relative shrink-0 overflow-hidden ${
-                  previewTheme === 'neumorphic' ? 'bg-ink' : 'bg-line'
-                }`}
-              >
-                <span
-                  className={`absolute left-0.5 top-0.5 w-5 h-5 rounded-full shadow-sm transition-transform ${
-                    previewTheme === 'neumorphic' ? 'translate-x-5 bg-volt' : 'translate-x-0 bg-white'
-                  }`}
-                />
-              </button>
-            </div>
-
-            {/* Glassmorphism Preview Toggle */}
-            <div className="flex items-center justify-between gap-3 pt-2 border-t border-line">
-              <div className="flex items-start gap-2.5 min-w-0">
-                <Sparkles className="w-4 h-4 text-ink shrink-0 mt-0.5" />
-                <div>
-                  <p className="text-xs font-bold text-ink">Glassmorphism preview</p>
-                  <p className="text-[11px] text-ink-subtle leading-snug">
-                    Frosted translucent cards over a soft color backdrop.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={previewTheme === 'glassmorphic'}
-                aria-label="Toggle glassmorphism preview"
-                onClick={() => onTogglePreviewTheme('glassmorphic')}
-                className={`w-11 h-6 rounded-full transition-colors relative shrink-0 overflow-hidden ${
-                  previewTheme === 'glassmorphic' ? 'bg-ink' : 'bg-line'
-                }`}
-              >
-                <span
-                  className={`absolute left-0.5 top-0.5 w-5 h-5 rounded-full shadow-sm transition-transform ${
-                    previewTheme === 'glassmorphic' ? 'translate-x-5 bg-volt' : 'translate-x-0 bg-white'
-                  }`}
-                />
-              </button>
-            </div>
-
-            {/* Liquid Glass Preview Toggle */}
-            <div className="flex items-center justify-between gap-3 pt-2 border-t border-line">
-              <div className="flex items-start gap-2.5 min-w-0">
-                <Droplets className="w-4 h-4 text-ink shrink-0 mt-0.5" />
-                <div>
-                  <p className="text-xs font-bold text-ink">Liquid glass preview</p>
-                  <p className="text-[11px] text-ink-subtle leading-snug">
-                    High-refraction crystal glass with specular rims and a live backdrop.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={previewTheme === 'liquidglass'}
-                aria-label="Toggle liquid glass preview"
-                onClick={() => onTogglePreviewTheme('liquidglass')}
-                className={`w-11 h-6 rounded-full transition-colors relative shrink-0 overflow-hidden ${
-                  previewTheme === 'liquidglass' ? 'bg-ink' : 'bg-line'
-                }`}
-              >
-                <span
-                  className={`absolute left-0.5 top-0.5 w-5 h-5 rounded-full shadow-sm transition-transform ${
-                    previewTheme === 'liquidglass' ? 'translate-x-5 bg-volt' : 'translate-x-0 bg-white'
-                  }`}
-                />
-              </button>
-            </div>
-
-            {/* Spatial UI Preview Toggle */}
-            <div className="flex items-center justify-between gap-3 pt-2 border-t border-line">
-              <div className="flex items-start gap-2.5 min-w-0">
-                <Box className="w-4 h-4 text-ink shrink-0 mt-0.5" />
-                <div>
-                  <p className="text-xs font-bold text-ink">Spatial UI preview</p>
-                  <p className="text-[11px] text-ink-subtle leading-snug">
-                    Dark cinematic environments, floating glass panels, and electric yellow accents.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={previewTheme === 'spatial'}
-                aria-label="Toggle spatial UI preview"
-                onClick={() => onTogglePreviewTheme('spatial')}
-                className={`w-11 h-6 rounded-full transition-colors relative shrink-0 overflow-hidden ${
-                  previewTheme === 'spatial' ? 'bg-ink' : 'bg-line'
-                }`}
-              >
-                <span
-                  className={`absolute left-0.5 top-0.5 w-5 h-5 rounded-full shadow-sm transition-transform ${
-                    previewTheme === 'spatial' ? 'translate-x-5 bg-volt' : 'translate-x-0 bg-white'
-                  }`}
-                />
-              </button>
-            </div>
-
-            {/* Minimalism Preview Toggle */}
-            <div className="flex items-center justify-between gap-3 pt-2 border-t border-line">
-              <div className="flex items-start gap-2.5 min-w-0">
-                <Square className="w-4 h-4 text-ink shrink-0 mt-0.5" />
-                <div>
-                  <p className="text-xs font-bold text-ink">Minimalism preview</p>
-                  <p className="text-[11px] text-ink-subtle leading-snug">
-                    Gallery white, monochrome ink, crisp hairlines, zero shadows.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={previewTheme === 'minimal'}
-                aria-label="Toggle minimalism preview"
-                onClick={() => onTogglePreviewTheme('minimal')}
-                className={`w-11 h-6 rounded-full transition-colors relative shrink-0 overflow-hidden ${
-                  previewTheme === 'minimal' ? 'bg-ink' : 'bg-line'
-                }`}
-              >
-                <span
-                  className={`absolute left-0.5 top-0.5 w-5 h-5 rounded-full shadow-sm transition-transform ${
-                    previewTheme === 'minimal' ? 'translate-x-5 bg-volt' : 'translate-x-0 bg-white'
-                  }`}
-                />
-              </button>
-            </div>
-
-            {/* Claymorphism Preview Toggle */}
-            <div className="flex items-center justify-between gap-3 pt-2 border-t border-line">
-              <div className="flex items-start gap-2.5 min-w-0">
-                <Shapes className="w-4 h-4 text-ink shrink-0 mt-0.5" />
-                <div>
-                  <p className="text-xs font-bold text-ink">Claymorphism preview</p>
-                  <p className="text-[11px] text-ink-subtle leading-snug">
-                    Plump 3D matte pillow cards with puffy rounded buttons.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={previewTheme === 'claymorphic'}
-                aria-label="Toggle claymorphism preview"
-                onClick={() => onTogglePreviewTheme('claymorphic')}
-                className={`w-11 h-6 rounded-full transition-colors relative shrink-0 overflow-hidden ${
-                  previewTheme === 'claymorphic' ? 'bg-ink' : 'bg-line'
-                }`}
-              >
-                <span
-                  className={`absolute left-0.5 top-0.5 w-5 h-5 rounded-full shadow-sm transition-transform ${
-                    previewTheme === 'claymorphic' ? 'translate-x-5 bg-volt' : 'translate-x-0 bg-white'
-                  }`}
-                />
-              </button>
-            </div>
-
-            {/* Brutalism Preview Toggle */}
-            <div className="flex items-center justify-between gap-3 pt-2 border-t border-line">
-              <div className="flex items-start gap-2.5 min-w-0">
-                <Zap className="w-4 h-4 text-ink shrink-0 mt-0.5" />
-                <div>
-                  <p className="text-xs font-bold text-ink">Brutalism preview</p>
-                  <p className="text-[11px] text-ink-subtle leading-snug">
-                    Thick black borders, sharp corners, and hard offset drop shadows.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={previewTheme === 'brutalist'}
-                aria-label="Toggle brutalism preview"
-                onClick={() => onTogglePreviewTheme('brutalist')}
-                className={`w-11 h-6 rounded-full transition-colors relative shrink-0 overflow-hidden ${
-                  previewTheme === 'brutalist' ? 'bg-ink' : 'bg-line'
-                }`}
-              >
-                <span
-                  className={`absolute left-0.5 top-0.5 w-5 h-5 rounded-full shadow-sm transition-transform ${
-                    previewTheme === 'brutalist' ? 'translate-x-5 bg-volt' : 'translate-x-0 bg-white'
-                  }`}
-                />
-              </button>
-            </div>
-
-            {/* Maximalism Preview Toggle */}
-            <div className="flex items-center justify-between gap-3 pt-2 border-t border-line">
+            {/* Compact Theme Swatch Picker */}
+            <div className="space-y-2.5">
               <div className="flex items-start gap-2.5 min-w-0">
                 <Palette className="w-4 h-4 text-ink shrink-0 mt-0.5" />
                 <div>
-                  <p className="text-xs font-bold text-ink">Maximalism preview</p>
+                  <p className="text-xs font-bold text-ink">Appearance</p>
                   <p className="text-[11px] text-ink-subtle leading-snug">
-                    Layered jewel tones, double-framed cards, and bold stacked shadows.
+                    Switch between Default and preview styles.
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={previewTheme === 'maximalist'}
-                aria-label="Toggle maximalism preview"
-                onClick={() => onTogglePreviewTheme('maximalist')}
-                className={`w-11 h-6 rounded-full transition-colors relative shrink-0 overflow-hidden ${
-                  previewTheme === 'maximalist' ? 'bg-ink' : 'bg-line'
-                }`}
-              >
-                <span
-                  className={`absolute left-0.5 top-0.5 w-5 h-5 rounded-full shadow-sm transition-transform ${
-                    previewTheme === 'maximalist' ? 'translate-x-5 bg-volt' : 'translate-x-0 bg-white'
-                  }`}
-                />
-              </button>
+              <ThemeSwatchPicker activeTheme={previewTheme} onSelectTheme={onSelectPreviewTheme} compact />
             </div>
 
             {/* Wake Word Toggle */}

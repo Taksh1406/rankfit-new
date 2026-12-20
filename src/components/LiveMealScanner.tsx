@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import type {MealCategory} from '../types/rankfit';
 import {MEAL_CATEGORIES} from '../utils/rankfitLogic';
+import {aiFetch} from '../lib/aiFetch';
 
 export interface ScannedFoodItem {
   id: string;
@@ -227,10 +228,10 @@ export function LiveMealScanner({
     setGlobalScale(1);
 
     try {
-      const res = await fetch('/api/ai/analyze-meal-photo', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({imageBase64: base64, mimeType: 'image/jpeg', note: note.trim()}),
+      const res = await aiFetch('/api/ai/analyze-meal-photo', {
+        imageBase64: base64,
+        mimeType: 'image/jpeg',
+        note: note.trim(),
       });
       const data = (await res.json().catch(() => ({}))) as {
         name?: string;

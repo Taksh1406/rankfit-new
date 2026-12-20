@@ -11,10 +11,12 @@ import {
   getXpProgress,
   lastForExercise,
   nutritionTargetsForDate,
+  parseQuickCommand,
   XP_PER_LEVEL,
 } from '../utils/rankfitLogic';
 import {ProgressRing} from './SvgCharts';
 import {LiveMealScanner} from './LiveMealScanner';
+import {aiFetch} from '../lib/aiFetch';
 
 const HERO_GYM_IMAGE = '/src/assets/images/rankfit_hero_gym_1797623419481.jpg';
 
@@ -88,17 +90,44 @@ export function HomeView({
     e.preventDefault();
     const raw = command.trim();
     if (!raw) return;
+
+    // Try fast offline local parser first before spending an AI request
+    const local = parseQuickCommand(raw);
+    if (local.action === 'log_set') {
+      if (onLogSet(local.exercise, local.weight, local.reps)) {
+        setCommand('');
+        setCommandIsError(false);
+        setCommandStatus(`Logged ${local.exercise} ${formatSetLoad(local.weight)} × ${local.reps} (instant).`);
+      }
+      return;
+    }
+    if (local.action === 'log_meal') {
+      if (onAddMeal({name: local.meal, category: 'snack', calories: local.kcal, source: 'manual'})) {
+        setCommand('');
+        setCommandIsError(false);
+        setCommandStatus(`Logged ${local.meal} (${Math.round(local.kcal)} kcal).`);
+      }
+      return;
+    }
+    if (local.action === 'last_set') {
+      const prev = lastForExercise(state.sets, local.exercise);
+      const reply = prev
+        ? `Last ${prev.ex}: ${formatSetLoad(prev.w)} × ${prev.r} (${prev.d})`
+        : `No sets recorded for "${local.exercise}" yet.`;
+      setCommand('');
+      setCommandIsError(false);
+      setCommandStatus(reply);
+      onShowToast(reply, 'neutral');
+      return;
+    }
+
     setCommandBusy(true);
     setCommandIsError(false);
     setCommandStatus('Parsing with AI…');
 
     try {
       const recentExercises = Array.from(new Set(state.sets.slice(-40).map(s => s.ex))).slice(0, 20);
-      const res = await fetch('/api/ai/parse-command', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({command: raw, recentExercises}),
-      });
+      const res = await aiFetch('/api/ai/parse-command', {command: raw, recentExercises});
       const data = (await res.json().catch(() => ({}))) as {
         sets?: Array<{exercise: string; weightKg: number; reps: number}>;
         meals?: Array<{

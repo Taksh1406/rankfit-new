@@ -10,6 +10,7 @@ import {
   lastForExercise,
 } from '../utils/rankfitLogic';
 import {extractWakeWordCommand, type VoiceExecutionResult, type VoicePlan} from '../utils/voiceActions';
+import {aiFetch} from '../lib/aiFetch';
 
 interface SpeechRecognitionEventLike {
   resultIndex: number;
@@ -301,13 +302,9 @@ export function VoiceAssistant({
     setMicNote('');
 
     try {
-      const res = await fetch('/api/ai/voice-assistant', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({
-          transcript: clean,
-          context: buildContextSnapshot(),
-        }),
+      const res = await aiFetch('/api/ai/voice-assistant', {
+        transcript: clean,
+        context: buildContextSnapshot(),
       });
       const data = (await res.json().catch(() => ({}))) as VoicePlan & {error?: string};
       if (!res.ok) {

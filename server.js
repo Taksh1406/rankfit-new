@@ -1,9 +1,12 @@
 // server.ts
 import "dotenv/config";
 import express from "express";
+import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
+import { getApp, getApps, initializeApp } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
 import { GoogleGenAI } from "@google/genai";
 var __filename = fileURLToPath(import.meta.url);
 var __dirname = path.dirname(__filename);
@@ -12,6 +15,53 @@ var IS_PROD = process.env.NODE_ENV === "production";
 var GEMINI_MODEL = "gemini-helium";
 var ALLOWED_IMAGE_MIMES = /* @__PURE__ */ new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 var MAX_IMAGE_BASE64_BYTES = 45e5;
+function getFirebaseProjectId() {
+  try {
+    const configPath = path.resolve(__dirname, "firebase-applet-config.json");
+    if (fs.existsSync(configPath)) {
+      const parsed = JSON.parse(fs.readFileSync(configPath, "utf8"));
+      if (parsed.projectId && parsed.projectId !== "remixed-project-id") {
+        return parsed.projectId;
+      }
+    }
+  } catch {
+  }
+  return process.env.FIREBASE_PROJECT_ID?.trim() || null;
+}
+var firebaseProjectId = getFirebaseProjectId();
+var adminApp = firebaseProjectId ? getApps().length ? getApp() : initializeApp({ projectId: firebaseProjectId }) : null;
+async function requireFirebaseAuth(req, res, next) {
+  if (!adminApp) {
+    res.status(503).json({ error: "Authentication is not configured on the server." });
+    return;
+  }
+  const header = req.headers.authorization || "";
+  const match = header.match(/^Bearer\s+(.+)$/i);
+  const token = match?.[1]?.trim();
+  if (!token) {
+    res.status(401).json({ error: "Sign in to use AI features." });
+    return;
+  }
+  try {
+    const decoded = await getAuth(adminApp).verifyIdToken(token);
+    req.authUid = decoded.uid;
+    next();
+  } catch {
+    res.status(401).json({ error: "Your session expired. Please sign in again." });
+  }
+}
+var aiLimiter = rateLimit({
+  windowMs: 60 * 1e3,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => {
+    const authed = req;
+    if (authed.authUid) return `uid:${authed.authUid}`;
+    return `ip:${ipKeyGenerator(req.ip || "unknown")}`;
+  },
+  message: { error: "Too many AI requests. Please wait a minute and try again." }
+});
 function getAiClient() {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey || apiKey === "MY_GEMINI_API_KEY") {
@@ -63,11 +113,13 @@ function safeParseJson(rawText) {
   return JSON.parse(cleaned);
 }
 var app = express();
+app.set("trust proxy", 1);
 app.use(express.json({ limit: "6mb" }));
 app.get("/api/health", (_req, res) => {
   const configured = Boolean(process.env.GEMINI_API_KEY?.trim() && process.env.GEMINI_API_KEY.trim() !== "MY_GEMINI_API_KEY");
   res.json({ ok: true, aiConfigured: configured });
 });
+app.use("/api/ai", requireFirebaseAuth, aiLimiter);
 app.post("/api/ai/parse-command", async (req, res) => {
   try {
     const command = typeof req.body?.command === "string" ? req.body.command.trim() : "";

@@ -119,7 +119,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerId', 'd', 'name', 'kcal', 'category', 'servingQuantity',
           'servingUnit', 'protein', 'carbohydrates', 'fat', 'fiber',
-          'estimated', 'createdAt', 'updatedAt'
+          'estimated', 'source', 'createdAt', 'updatedAt'
         ])
         && data.ownerId is string && data.ownerId == uid && data.ownerId == request.auth.uid
         && isValidDateStr(data.d)
@@ -133,6 +133,7 @@ service cloud.firestore {
         && (!('fat' in data) || (data.fat is number && data.fat >= 0 && data.fat <= 2000))
         && (!('fiber' in data) || (data.fiber is number && data.fiber >= 0 && data.fiber <= 500))
         && (!('estimated' in data) || data.estimated is bool)
+        && (!('source' in data) || (data.source is string && data.source in ['manual', 'photo-estimate', 'assistant-estimate', 'previous-log']))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -236,7 +237,7 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'd', 'name', 'kcal', 'category', 'servingQuantity', 'servingUnit',
-            'protein', 'carbohydrates', 'fat', 'fiber', 'estimated', 'updatedAt'
+            'protein', 'carbohydrates', 'fat', 'fiber', 'estimated', 'source', 'updatedAt'
           ]);
         allow delete: if isValidId(uid) && isValidId(mealId) && isOwner(uid) && existing().ownerId == request.auth.uid;
       }

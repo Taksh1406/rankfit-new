@@ -46,4 +46,7 @@ test('validation helpers enforce strict keys, bounds, immutable ownerId, and req
   assert.match(rules, /affectedKeys\(\)\.hasOnly\(/);
   assert.match(rules, /isValidId\(/);
   assert.match(rules, /existsAfter\(/);
+  assert.match(rules, /'source'/);
+  assert.match(rules, /photo-estimate/);
+  assert.ok(blueprint.entities?.MealEntry?.properties?.source?.enum?.includes('photo-estimate'));
 });

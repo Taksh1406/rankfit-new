@@ -7,6 +7,7 @@ import {
   formatSetLoad,
   getNutritionAnalytics,
   getWeeklyWorkoutCount,
+  getWorkoutStreaks,
   getXpProgress,
   lastForExercise,
   normalizeExerciseName,
@@ -175,4 +176,43 @@ test('normalizeState automatically strips legacy demo data while keeping real en
   assert.equal(mixed.stepDays.length, 1);
   assert.equal(mixed.stepDays[0].source, 'health-connect');
   assert.equal(mixed.p.name, 'Taksh');
+});
+
+test('rankInfoForExercise excludes sets over 12 reps and excludes lift variants', () => {
+  const highRepOnly = [{id: 's1', d: '2026-12-18', ex: 'Bench Press', w: 60, r: 30}];
+  assert.equal(rankInfoForExercise('Bench Press', highRepOnly, 70), null);
+  const at12Set = {id: 's2', d: '2026-12-18', ex: 'Bench Press', w: 60, r: 12};
+  const at12 = rankInfoForExercise('Bench Press', [at12Set], 70);
+  const combined = rankInfoForExercise('Bench Press', [...highRepOnly, at12Set], 70);
+  assert.ok(at12 && combined);
+  assert.equal(combined.estimated1Rm, at12.estimated1Rm);
+  assert.equal(
+    rankInfoForExercise('Romanian Deadlift', [{id: 's3', d: '2026-12-18', ex: 'Romanian Deadlift', w: 100, r: 8}], 70),
+    null
+  );
+  assert.equal(
+    rankInfoForExercise('Incline Bench Press', [{id: 's4', d: '2026-12-18', ex: 'Incline Bench Press', w: 80, r: 6}], 70),
+    null
+  );
+});
+
+test('getWorkoutStreaks skips unfinished scheduled today and normalizeState deduplicates xpEvents', () => {
+  // 2026-12-18 is Friday (weekday 5); assume Mon/Wed/Fri schedule
+  const streaks = getWorkoutStreaks(
+    [
+      {id: 'workout:2026-12-16', kind: 'workout', date: '2026-12-16', points: 50, label: 'Wed'},
+      {id: 'workout:2026-12-14', kind: 'workout', date: '2026-12-14', points: 50, label: 'Mon'},
+    ],
+    {'1': 'Push', '3': 'Pull', '5': 'Legs'},
+    '2026-12-18'
+  );
+  assert.equal(streaks.current, 2);
+
+  const normalized = normalizeState({
+    xpEvents: [
+      {id: 'dup-1', kind: 'workout', date: '2026-12-16', points: 50, label: 'First'},
+      {id: 'dup-1', kind: 'workout', date: '2026-12-16', points: 50, label: 'Duplicate'},
+    ],
+  });
+  assert.equal(normalized.xpEvents.length, 1);
 });

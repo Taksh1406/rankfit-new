@@ -1,5 +1,5 @@
-import {useEffect, useMemo, useState} from 'react';
-import {Box, Droplets, Dumbbell, Footprints, Home, Layers, Palette, Shapes, Sparkles, Square, TrendingUp, User, Utensils, Zap} from 'lucide-react';
+import {useEffect, useMemo, useRef, useState} from 'react';
+import {Dumbbell, Footprints, Home, TrendingUp, User, Utensils} from 'lucide-react';
 import type {TabKey} from './types/rankfit';
 import {getXpProgress, today, XP_PER_LEVEL} from './utils/rankfitLogic';
 import {useRankFit} from './hooks/useRankFit';
@@ -14,6 +14,7 @@ import {OnboardingWizard} from './components/OnboardingWizard';
 import {ToastBanner} from './components/SvgCharts';
 import {VoiceAssistant} from './components/VoiceAssistant';
 import {SpatialBackdrop} from './components/SpatialBackdrop';
+import {ThemeSwatchPicker} from './components/ThemeSwatchPicker';
 
 const PREFS_KEY = 'rankfit.prefs.v1';
 
@@ -103,10 +104,59 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<Exclude<TabKey, 'profile'>>('home');
   const [profileOpen, setProfileOpen] = useState(false);
   const [prefs, setPrefs] = useState<AppPrefs>(() => loadPrefs());
-  const currentDate = today();
+  const [currentDate, setCurrentDate] = useState(() => today());
+  const syncingHistoryRef = useRef(false);
   const rf = useRankFit();
   const xp = useMemo(() => getXpProgress(rf.state.xpEvents, currentDate), [rf.state.xpEvents, currentDate]);
   const pct = Math.round((xp.levelProgress / XP_PER_LEVEL) * 100);
+
+  // Refresh currentDate automatically at local midnight and when returning to the app
+  useEffect(() => {
+    const checkDate = () => {
+      const next = today();
+      setCurrentDate(prev => (prev === next ? prev : next));
+    };
+    const now = new Date();
+    const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1);
+    const delay = Math.max(1000, nextMidnight.getTime() - now.getTime());
+    const timer = window.setTimeout(checkDate, delay);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') checkDate();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', onVisibility);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onVisibility);
+    };
+  }, [currentDate]);
+
+  // Keep tabs in browser history so mobile/Android back button navigates tabs instead of exiting immediately
+  useEffect(() => {
+    const validTab = (value: unknown): value is Exclude<TabKey, 'profile'> =>
+      value === 'home' || value === 'train' || value === 'fuel' || value === 'activity' || value === 'progress';
+
+    const initialState = window.history.state as {rfTab?: string; rfProfile?: boolean} | null;
+    if (!initialState || (!initialState.rfTab && !initialState.rfProfile)) {
+      window.history.replaceState({rfTab: 'home', rfProfile: false}, '');
+    } else {
+      if (validTab(initialState.rfTab)) setActiveTab(initialState.rfTab);
+      if (typeof initialState.rfProfile === 'boolean') setProfileOpen(initialState.rfProfile);
+    }
+
+    const onPopState = (ev: PopStateEvent) => {
+      const st = ev.state as {rfTab?: string; rfProfile?: boolean} | null;
+      syncingHistoryRef.current = true;
+      setProfileOpen(Boolean(st?.rfProfile));
+      setActiveTab(validTab(st?.rfTab) ? st.rfTab : 'home');
+      window.setTimeout(() => {
+        syncingHistoryRef.current = false;
+      }, 0);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   useEffect(() => {
     try {
@@ -128,11 +178,8 @@ export default function App() {
     document.documentElement.dataset.tab = profileOpen ? 'profile' : activeTab;
   }, [activeTab, profileOpen]);
 
-  const handleTogglePreviewTheme = (theme: Exclude<PreviewTheme, 'default'>) => {
-    setPrefs(p => ({
-      ...p,
-      previewTheme: p.previewTheme === theme ? 'default' : theme,
-    }));
+  const handleSelectPreviewTheme = (theme: PreviewTheme) => {
+    setPrefs(p => ({...p, previewTheme: theme}));
   };
 
   const handleToggleWakeWord = () => {
@@ -146,12 +193,35 @@ export default function App() {
     setPrefs(p => ({...p, wakeWordEnabled: !p.wakeWordEnabled}));
   };
 
+  const openProfile = () => {
+    setProfileOpen(true);
+    if (!syncingHistoryRef.current) {
+      window.history.pushState({rfTab: activeTab, rfProfile: true}, '');
+    }
+  };
+
+  const closeProfile = () => {
+    setProfileOpen(false);
+    if (!syncingHistoryRef.current) {
+      const st = window.history.state as {rfProfile?: boolean} | null;
+      if (st?.rfProfile) window.history.back();
+    }
+  };
+
   const navigate = (tab: TabKey) => {
     if (tab === 'profile') {
-      setProfileOpen(true);
+      openProfile();
       return;
     }
-    setActiveTab(tab);
+    if (profileOpen) {
+      setProfileOpen(false);
+    }
+    if (tab !== activeTab || profileOpen) {
+      setActiveTab(tab);
+      if (!syncingHistoryRef.current) {
+        window.history.pushState({rfTab: tab, rfProfile: false}, '');
+      }
+    }
     window.scrollTo({top: 0, behavior: 'smooth'});
   };
 
@@ -244,7 +314,7 @@ export default function App() {
             <AvatarButton
               photoURL={rf.user.photoURL}
               fallback={avatarFallback}
-              onClick={() => setProfileOpen(true)}
+              onClick={openProfile}
             />
           </div>
 
@@ -288,190 +358,20 @@ export default function App() {
         </div>
 
         <div className="space-y-3">
-          {/* Quick Mutually-Exclusive Style Preview Switches */}
-          <div className="rounded-xl bg-canvas border border-line px-3 py-2.5 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <Layers className="w-4 h-4 text-ink shrink-0" />
-                <span className="text-xs font-semibold text-ink truncate">Neumorphism</span>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={prefs.previewTheme === 'neumorphic'}
-                aria-label="Toggle neumorphism preview"
-                onClick={() => handleTogglePreviewTheme('neumorphic')}
-                className={`w-10 h-5 rounded-full transition-colors relative shrink-0 overflow-hidden ${
-                  prefs.previewTheme === 'neumorphic' ? 'bg-ink' : 'bg-line'
-                }`}
-              >
-                <span
-                  className={`absolute left-0.5 top-0.5 w-4 h-4 rounded-full shadow-sm transition-transform ${
-                    prefs.previewTheme === 'neumorphic' ? 'translate-x-5 bg-volt' : 'translate-x-0 bg-white'
-                  }`}
-                />
-              </button>
-            </div>
-            <div className="pt-2 border-t border-line flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <Sparkles className="w-4 h-4 text-ink shrink-0" />
-                <span className="text-xs font-semibold text-ink truncate">Glassmorphism</span>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={prefs.previewTheme === 'glassmorphic'}
-                aria-label="Toggle glassmorphism preview"
-                onClick={() => handleTogglePreviewTheme('glassmorphic')}
-                className={`w-10 h-5 rounded-full transition-colors relative shrink-0 overflow-hidden ${
-                  prefs.previewTheme === 'glassmorphic' ? 'bg-ink' : 'bg-line'
-                }`}
-              >
-                <span
-                  className={`absolute left-0.5 top-0.5 w-4 h-4 rounded-full shadow-sm transition-transform ${
-                    prefs.previewTheme === 'glassmorphic' ? 'translate-x-5 bg-volt' : 'translate-x-0 bg-white'
-                  }`}
-                />
-              </button>
-            </div>
-            <div className="pt-2 border-t border-line flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <Droplets className="w-4 h-4 text-ink shrink-0" />
-                <span className="text-xs font-semibold text-ink truncate">Liquid glass</span>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={prefs.previewTheme === 'liquidglass'}
-                aria-label="Toggle liquid glass preview"
-                onClick={() => handleTogglePreviewTheme('liquidglass')}
-                className={`w-10 h-5 rounded-full transition-colors relative shrink-0 overflow-hidden ${
-                  prefs.previewTheme === 'liquidglass' ? 'bg-ink' : 'bg-line'
-                }`}
-              >
-                <span
-                  className={`absolute left-0.5 top-0.5 w-4 h-4 rounded-full shadow-sm transition-transform ${
-                    prefs.previewTheme === 'liquidglass' ? 'translate-x-5 bg-volt' : 'translate-x-0 bg-white'
-                  }`}
-                />
-              </button>
-            </div>
-            <div className="pt-2 border-t border-line flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <Box className="w-4 h-4 text-ink shrink-0" />
-                <span className="text-xs font-semibold text-ink truncate">Spatial UI</span>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={prefs.previewTheme === 'spatial'}
-                aria-label="Toggle spatial UI preview"
-                onClick={() => handleTogglePreviewTheme('spatial')}
-                className={`w-10 h-5 rounded-full transition-colors relative shrink-0 overflow-hidden ${
-                  prefs.previewTheme === 'spatial' ? 'bg-ink' : 'bg-line'
-                }`}
-              >
-                <span
-                  className={`absolute left-0.5 top-0.5 w-4 h-4 rounded-full shadow-sm transition-transform ${
-                    prefs.previewTheme === 'spatial' ? 'translate-x-5 bg-volt' : 'translate-x-0 bg-white'
-                  }`}
-                />
-              </button>
-            </div>
-            <div className="pt-2 border-t border-line flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <Square className="w-4 h-4 text-ink shrink-0" />
-                <span className="text-xs font-semibold text-ink truncate">Minimalism</span>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={prefs.previewTheme === 'minimal'}
-                aria-label="Toggle minimalism preview"
-                onClick={() => handleTogglePreviewTheme('minimal')}
-                className={`w-10 h-5 rounded-full transition-colors relative shrink-0 overflow-hidden ${
-                  prefs.previewTheme === 'minimal' ? 'bg-ink' : 'bg-line'
-                }`}
-              >
-                <span
-                  className={`absolute left-0.5 top-0.5 w-4 h-4 rounded-full shadow-sm transition-transform ${
-                    prefs.previewTheme === 'minimal' ? 'translate-x-5 bg-volt' : 'translate-x-0 bg-white'
-                  }`}
-                />
-              </button>
-            </div>
-            <div className="pt-2 border-t border-line flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <Shapes className="w-4 h-4 text-ink shrink-0" />
-                <span className="text-xs font-semibold text-ink truncate">Claymorphism</span>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={prefs.previewTheme === 'claymorphic'}
-                aria-label="Toggle claymorphism preview"
-                onClick={() => handleTogglePreviewTheme('claymorphic')}
-                className={`w-10 h-5 rounded-full transition-colors relative shrink-0 overflow-hidden ${
-                  prefs.previewTheme === 'claymorphic' ? 'bg-ink' : 'bg-line'
-                }`}
-              >
-                <span
-                  className={`absolute left-0.5 top-0.5 w-4 h-4 rounded-full shadow-sm transition-transform ${
-                    prefs.previewTheme === 'claymorphic' ? 'translate-x-5 bg-volt' : 'translate-x-0 bg-white'
-                  }`}
-                />
-              </button>
-            </div>
-            <div className="pt-2 border-t border-line flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <Zap className="w-4 h-4 text-ink shrink-0" />
-                <span className="text-xs font-semibold text-ink truncate">Brutalism</span>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={prefs.previewTheme === 'brutalist'}
-                aria-label="Toggle brutalism preview"
-                onClick={() => handleTogglePreviewTheme('brutalist')}
-                className={`w-10 h-5 rounded-full transition-colors relative shrink-0 overflow-hidden ${
-                  prefs.previewTheme === 'brutalist' ? 'bg-ink' : 'bg-line'
-                }`}
-              >
-                <span
-                  className={`absolute left-0.5 top-0.5 w-4 h-4 rounded-full shadow-sm transition-transform ${
-                    prefs.previewTheme === 'brutalist' ? 'translate-x-5 bg-volt' : 'translate-x-0 bg-white'
-                  }`}
-                />
-              </button>
-            </div>
-            <div className="pt-2 border-t border-line flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <Palette className="w-4 h-4 text-ink shrink-0" />
-                <span className="text-xs font-semibold text-ink truncate">Maximalism</span>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={prefs.previewTheme === 'maximalist'}
-                aria-label="Toggle maximalism preview"
-                onClick={() => handleTogglePreviewTheme('maximalist')}
-                className={`w-10 h-5 rounded-full transition-colors relative shrink-0 overflow-hidden ${
-                  prefs.previewTheme === 'maximalist' ? 'bg-ink' : 'bg-line'
-                }`}
-              >
-                <span
-                  className={`absolute left-0.5 top-0.5 w-4 h-4 rounded-full shadow-sm transition-transform ${
-                    prefs.previewTheme === 'maximalist' ? 'translate-x-5 bg-volt' : 'translate-x-0 bg-white'
-                  }`}
-                />
-              </button>
-            </div>
+          {/* Compact Theme Swatch Picker */}
+          <div className="rounded-xl bg-canvas border border-line p-2.5 space-y-2">
+            <p className="text-[11px] font-bold text-ink-subtle px-0.5">Theme style</p>
+            <ThemeSwatchPicker
+              activeTheme={prefs.previewTheme}
+              onSelectTheme={handleSelectPreviewTheme}
+              compact
+            />
           </div>
 
           {/* Account Trigger Card */}
           <button
             type="button"
-            onClick={() => setProfileOpen(true)}
+            onClick={openProfile}
             className="w-full rounded-xl bg-canvas border border-line p-2.5 flex items-center gap-2.5 text-left hover:border-ink/30 transition-colors"
           >
           {rf.user.photoURL ? (
@@ -524,7 +424,7 @@ export default function App() {
           <AvatarButton
             photoURL={rf.user.photoURL}
             fallback={avatarFallback}
-            onClick={() => setProfileOpen(true)}
+            onClick={openProfile}
           />
         </div>
       </header>
@@ -629,7 +529,7 @@ export default function App() {
       {/* Slide-out Profile & Settings Drawer */}
       <ProfileDrawer
         open={profileOpen}
-        onClose={() => setProfileOpen(false)}
+        onClose={closeProfile}
         state={rf.state}
         user={rf.user}
         syncStatus={rf.syncStatus}
@@ -640,7 +540,7 @@ export default function App() {
         speakBack={prefs.speakBack}
         onToggleSpeakBack={() => setPrefs(p => ({...p, speakBack: !p.speakBack}))}
         previewTheme={prefs.previewTheme}
-        onTogglePreviewTheme={handleTogglePreviewTheme}
+        onSelectPreviewTheme={handleSelectPreviewTheme}
         onSignOut={rf.signOutUser}
         onSyncNow={rf.syncNow}
         onLinkOrSetPassword={rf.linkOrSetPassword}

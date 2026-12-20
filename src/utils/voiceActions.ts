@@ -3,7 +3,6 @@ import {
   awardCompletedChallengeXp,
   awardCompletedQuestXp,
   awardNutritionLoggingXp,
-  awardStepMilestoneXp,
   awardWorkoutXp,
   formatExerciseName,
   formatSetLoad,
@@ -159,22 +158,13 @@ export function applyVoicePlanToState(
               s.r >= target.reps
           );
           if (!alreadyHasQualifyingSet) {
-            next = {
-              ...next,
-              sets: [
-                ...next.sets,
-                {
-                  id: makeId('set'),
-                  d: date,
-                  ex: target.ex,
-                  w: target.weight,
-                  r: target.reps,
-                },
-              ],
-            };
+            appliedLabels.push(
+              `Log a real ${target.ex} set of at least ${formatSetLoad(target.weight)} × ${target.reps} to complete this challenge`
+            );
+          } else {
+            next = awardCompletedChallengeXp(next, date);
+            appliedLabels.push(`Completed ${target.ex} challenge (${formatSetLoad(target.weight)} × ${target.reps})`);
           }
-          next = awardCompletedChallengeXp(next, date);
-          appliedLabels.push(`Completed ${target.ex} challenge (${formatSetLoad(target.weight)} × ${target.reps})`);
         } else {
           appliedLabels.push(`${target.ex} challenge already completed`);
         }
@@ -185,7 +175,9 @@ export function applyVoicePlanToState(
     if (ch.targetType === 'walking') {
       const quests = getQuestProgress(next, date);
       const q = quests.walking;
-      if (q.id && !next.xpEvents.some(e => e.id === q.id)) {
+      if (q.id && next.xpEvents.some(e => e.id === q.id)) {
+        appliedLabels.push('Weekly walking challenge already completed');
+      } else if (q.id && q.status === 'complete') {
         next = {
           ...next,
           xpEvents: [
@@ -200,15 +192,22 @@ export function applyVoicePlanToState(
           ],
         };
         appliedLabels.push(`Completed ${q.title || 'walking challenge'}`);
+      } else if (q.id) {
+        appliedLabels.push(
+          `Walking challenge is still in progress (${q.rawProgress.toLocaleString()} / ${q.target.toLocaleString()})`
+        );
       } else {
-        appliedLabels.push('Weekly walking challenge already completed');
+        appliedLabels.push('No active walking challenge selected this week');
       }
       continue;
     }
 
     if (ch.targetType === 'daily_quest') {
       const dayLabel = ch.title || 'Workout';
-      if (!next.xpEvents.some(e => e.id === `workout:${date}`)) {
+      const hasSetsToday = next.sets.some(s => s.d === date);
+      if (!hasSetsToday) {
+        appliedLabels.push('Log at least one set before completing your daily workout quest');
+      } else if (!next.xpEvents.some(e => e.id === `workout:${date}`)) {
         next = awardWorkoutXp(next, date, dayLabel);
         appliedLabels.push('Completed daily workout quest');
       } else {
@@ -260,28 +259,34 @@ export function applyVoicePlanToState(
     appliedLabels.push(`Meal logged: ${normalized.meal.name} (${Math.round(normalized.meal.kcal)} kcal)`);
   }
 
-  // 6. Log steps
+  // 6. Log steps (voice/manual entries are tracked for display only; only Health Connect earns step XP)
   if (typeof plan.steps === 'number' && Number.isSafeInteger(plan.steps) && plan.steps >= 0) {
-    const rec: StepRecord = {
-      date,
-      steps: plan.steps,
-      goalAtSync: next.stepGoal,
-      source: 'browser-log',
-      syncedAt: new Date().toISOString(),
-      rewardEligible: true,
-    };
-    next = {
-      ...next,
-      stepDays: mergeStepRecords(next.stepDays, [rec], next.stepGoal),
-      stepTrackingStartedOn: next.stepTrackingStartedOn || date,
-    };
-    next = awardStepMilestoneXp(next, [rec], date);
-    appliedLabels.push(`Logged ${plan.steps.toLocaleString()} steps`);
+    if (date > today()) {
+      appliedLabels.push('Cannot log steps for a future date');
+    } else {
+      const rec: StepRecord = {
+        date,
+        steps: plan.steps,
+        goalAtSync: next.stepGoal,
+        source: 'browser-log',
+        syncedAt: new Date().toISOString(),
+        rewardEligible: false,
+      };
+      next = {
+        ...next,
+        stepDays: mergeStepRecords(next.stepDays, [rec], next.stepGoal),
+        stepTrackingStartedOn: next.stepTrackingStartedOn || date,
+      };
+      appliedLabels.push(`Logged ${plan.steps.toLocaleString()} steps`);
+    }
   }
 
-  // 7. Finish workout
+  // 7. Finish workout (require at least one real set logged on that date)
   if (plan.finishWorkout) {
-    if (!next.xpEvents.some(e => e.id === `workout:${date}`)) {
+    const hasSetsToday = next.sets.some(s => s.d === date);
+    if (!hasSetsToday) {
+      appliedLabels.push('Log at least one set before finishing your workout');
+    } else if (!next.xpEvents.some(e => e.id === `workout:${date}`)) {
       next = awardWorkoutXp(next, date, 'Workout');
       appliedLabels.push('Finished today’s workout');
     } else {

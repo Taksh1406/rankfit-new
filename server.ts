@@ -1,8 +1,11 @@
 import 'dotenv/config';
-import express from 'express';
+import express, {type NextFunction, type Request, type Response} from 'express';
+import rateLimit, {ipKeyGenerator} from 'express-rate-limit';
 import fs from 'fs';
 import path from 'path';
 import {fileURLToPath} from 'url';
+import {getApp, getApps, initializeApp} from 'firebase-admin/app';
+import {getAuth} from 'firebase-admin/auth';
 import {GoogleGenAI} from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -14,6 +17,67 @@ const GEMINI_MODEL = 'gemini-helium';
 
 const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 const MAX_IMAGE_BASE64_BYTES = 4_500_000; // ~3.3 MB raw image
+
+function getFirebaseProjectId(): string | null {
+  try {
+    const configPath = path.resolve(__dirname, 'firebase-applet-config.json');
+    if (fs.existsSync(configPath)) {
+      const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8')) as {projectId?: string};
+      if (parsed.projectId && parsed.projectId !== 'remixed-project-id') {
+        return parsed.projectId;
+      }
+    }
+  } catch {
+    // fall through to env var
+  }
+  return process.env.FIREBASE_PROJECT_ID?.trim() || null;
+}
+
+const firebaseProjectId = getFirebaseProjectId();
+const adminApp = firebaseProjectId
+  ? getApps().length
+    ? getApp()
+    : initializeApp({projectId: firebaseProjectId})
+  : null;
+
+interface AuthedRequest extends Request {
+  authUid?: string;
+}
+
+async function requireFirebaseAuth(req: AuthedRequest, res: Response, next: NextFunction): Promise<void> {
+  if (!adminApp) {
+    res.status(503).json({error: 'Authentication is not configured on the server.'});
+    return;
+  }
+  const header = req.headers.authorization || '';
+  const match = header.match(/^Bearer\s+(.+)$/i);
+  const token = match?.[1]?.trim();
+  if (!token) {
+    res.status(401).json({error: 'Sign in to use AI features.'});
+    return;
+  }
+  try {
+    // verifyIdToken without revocation check requires zero IAM roles and works on all projects
+    const decoded = await getAuth(adminApp).verifyIdToken(token);
+    req.authUid = decoded.uid;
+    next();
+  } catch {
+    res.status(401).json({error: 'Your session expired. Please sign in again.'});
+  }
+}
+
+const aiLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: req => {
+    const authed = req as AuthedRequest;
+    if (authed.authUid) return `uid:${authed.authUid}`;
+    return `ip:${ipKeyGenerator(req.ip || 'unknown')}`;
+  },
+  message: {error: 'Too many AI requests. Please wait a minute and try again.'},
+});
 
 function getAiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -80,12 +144,16 @@ function safeParseJson<T>(rawText: string): T {
 }
 
 const app = express();
+app.set('trust proxy', 1);
 app.use(express.json({limit: '6mb'}));
 
 app.get('/api/health', (_req, res) => {
   const configured = Boolean(process.env.GEMINI_API_KEY?.trim() && process.env.GEMINI_API_KEY.trim() !== 'MY_GEMINI_API_KEY');
   res.json({ok: true, aiConfigured: configured});
 });
+
+// Require a valid Firebase ID token and rate-limit every AI endpoint
+app.use('/api/ai', requireFirebaseAuth, aiLimiter);
 
 app.post('/api/ai/parse-command', async (req, res) => {
   try {

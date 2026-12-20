@@ -175,6 +175,10 @@
         "estimated": {
           "type": "boolean"
         },
+        "source": {
+          "type": "string",
+          "enum": ["manual", "photo-estimate", "assistant-estimate", "previous-log"]
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"

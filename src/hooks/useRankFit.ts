@@ -14,7 +14,7 @@ import {
   type User,
 } from 'firebase/auth';
 import {auth, googleProvider} from '../lib/firebase';
-import {clearCloudUserData, loadCloudState, pushFullStateToCloud} from '../lib/rankfitCloud';
+import {clearCloudCaches, clearCloudUserData, loadCloudState, pushFullStateToCloud, syncDeltaToCloud} from '../lib/rankfitCloud';
 import {applyVoicePlanToState, type VoiceExecutionResult, type VoicePlan} from '../utils/voiceActions';
 import type {OnboardingPayload} from '../components/OnboardingWizard';
 import type {
@@ -54,9 +54,12 @@ import {
   validateWorkoutSetInput,
 } from '../utils/rankfitLogic';
 
-const STORAGE_KEY = 'rankfit.web.v1';
+const LEGACY_STORAGE_KEY = 'rankfit.web.v1';
+const STORAGE_KEY_PREFIX = 'rankfit.web.v2.';
 const PW_SKIP_KEY_PREFIX = 'rankfit.pwPromptSkipped.';
 const ONBOARDED_KEY_PREFIX = 'rankfit.onboarded.';
+
+const storageKeyForUid = (uid: string) => `${STORAGE_KEY_PREFIX}${uid}`;
 
 function formatAuthError(err: unknown): string {
   const code = (err as {code?: string})?.code || '';
@@ -129,21 +132,29 @@ const hasUserProfileOrActivity = (s: RankFitState): boolean => {
   return hasStats || s.sets.length > 0 || s.meals.length > 0 || s.stepDays.length > 0;
 };
 
-const loadInitialState = (): RankFitState => {
+const loadStateForUid = (uid: string | null): RankFitState => {
+  if (!uid) return createEmptyState();
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createEmptyState();
-    const parsed = JSON.parse(raw);
-    return normalizeState(parsed);
+    const raw = window.localStorage.getItem(storageKeyForUid(uid));
+    if (raw) return normalizeState(JSON.parse(raw));
   } catch {
-    return createEmptyState();
+    // ignore storage errors
+  }
+  return createEmptyState();
+};
+
+const clearLegacyLocalState = () => {
+  try {
+    window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
   }
 };
 
 export type CloudSyncStatus = 'local' | 'syncing' | 'synced' | 'error';
 
 export function useRankFit() {
-  const [state, setState] = useState<RankFitState>(() => loadInitialState());
+  const [state, setState] = useState<RankFitState>(() => createEmptyState());
   const [toast, setToast] = useState<ToastNotice | null>(null);
   const [burstKey, setBurstKey] = useState(0);
   const [user, setUser] = useState<User | null>(null);
@@ -156,7 +167,9 @@ export function useRankFit() {
   const [, setUserVersion] = useState(0);
 
   const stateRef = useRef(state);
+  const lastSyncedStateRef = useRef<RankFitState | null>(null);
   const cloudReadyUidRef = useRef<string | null>(null);
+  const activeUidRef = useRef<string | null>(null);
   const skipNextCloudSyncRef = useRef(false);
   const syncTimerRef = useRef<number | null>(null);
   const suppressClearSyncRef = useRef(false);
@@ -170,13 +183,16 @@ export function useRankFit() {
     stateRef.current = state;
   }, [state]);
 
+  // Persist locally under the active user's scoped key only so accounts never leak across sign-ins
   useEffect(() => {
+    const uid = user?.uid;
+    if (!uid) return;
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      window.localStorage.setItem(storageKeyForUid(uid), JSON.stringify(state));
     } catch {
       // ignore storage quota errors gracefully
     }
-  }, [state]);
+  }, [state, user]);
 
   const showToast = useCallback(
     (message: string, tone: ToastNotice['tone'] = 'neutral', xpBadge?: string) => {
@@ -201,7 +217,15 @@ export function useRankFit() {
       setAuthReady(true);
 
       if (!nextUser) {
+        const prevUid = activeUidRef.current;
+        if (prevUid) clearCloudCaches(prevUid);
+        activeUidRef.current = null;
         cloudReadyUidRef.current = null;
+        lastSyncedStateRef.current = null;
+        const empty = createEmptyState();
+        stateRef.current = empty;
+        setState(empty);
+        clearLegacyLocalState();
         setPasswordPromptSkipped(false);
         setOnboarded(true);
         if (syncTimerRef.current) {
@@ -211,6 +235,17 @@ export function useRankFit() {
         setSyncStatus('local');
         setLastSyncedAt(null);
         return;
+      }
+
+      // Immediately isolate local state for this specific user ID
+      const switchedUser = activeUidRef.current !== nextUser.uid;
+      if (switchedUser) {
+        if (activeUidRef.current) clearCloudCaches(activeUidRef.current);
+        activeUidRef.current = nextUser.uid;
+        lastSyncedStateRef.current = null;
+        const scopedInitial = loadStateForUid(nextUser.uid);
+        stateRef.current = scopedInitial;
+        setState(scopedInitial);
       }
 
       setPasswordPromptSkipped(readPwPromptSkipped(nextUser.uid));
@@ -230,22 +265,29 @@ export function useRankFit() {
       setSyncStatus('syncing');
       try {
         const cloud = await loadCloudState(nextUser.uid);
-        if (!active) return;
+        if (!active || activeUidRef.current !== nextUser.uid) return;
         if (cloud.exists && cloud.state) {
           if (cloud.onlyDemoData) {
             suppressClearSyncRef.current = true;
             await clearCloudUserData(nextUser.uid);
-            setState(createEmptyState());
+            const empty = createEmptyState();
+            stateRef.current = empty;
+            lastSyncedStateRef.current = empty;
+            setState(empty);
             setOnboarded(readOnboarded(nextUser.uid));
           } else if (cloud.hadLegacyDemo) {
             await pushFullStateToCloud(nextUser.uid, cloud.state);
             skipNextCloudSyncRef.current = true;
+            stateRef.current = cloud.state;
+            lastSyncedStateRef.current = cloud.state;
             setState(cloud.state);
             const alreadySetUp = readOnboarded(nextUser.uid) || hasUserProfileOrActivity(cloud.state);
             if (alreadySetUp) writeOnboarded(nextUser.uid);
             setOnboarded(alreadySetUp);
           } else {
             skipNextCloudSyncRef.current = true;
+            stateRef.current = cloud.state;
+            lastSyncedStateRef.current = cloud.state;
             setState(cloud.state);
             const alreadySetUp = readOnboarded(nextUser.uid) || hasUserProfileOrActivity(cloud.state);
             if (alreadySetUp) writeOnboarded(nextUser.uid);
@@ -253,15 +295,18 @@ export function useRankFit() {
             showToast('Synced your RankFit data from the cloud.', 'success');
           }
         } else {
-          await pushFullStateToCloud(nextUser.uid, stateRef.current);
-          const alreadySetUp = readOnboarded(nextUser.uid) || hasUserProfileOrActivity(stateRef.current);
+          // Brand-new cloud account: only push this user's own scoped data (never another account's)
+          const initialLocal = stateRef.current;
+          await pushFullStateToCloud(nextUser.uid, initialLocal);
+          lastSyncedStateRef.current = initialLocal;
+          const alreadySetUp = readOnboarded(nextUser.uid) || hasUserProfileOrActivity(initialLocal);
           if (alreadySetUp) writeOnboarded(nextUser.uid);
           setOnboarded(alreadySetUp);
-          if (stateRef.current.sets.length > 0 || stateRef.current.meals.length > 0 || stateRef.current.stepDays.length > 0) {
+          if (initialLocal.sets.length > 0 || initialLocal.meals.length > 0 || initialLocal.stepDays.length > 0) {
             showToast('Backed up your local data to your Google account.', 'celebration');
           }
         }
-        if (!active) return;
+        if (!active || activeUidRef.current !== nextUser.uid) return;
         cloudReadyUidRef.current = nextUser.uid;
         setSyncStatus('synced');
         setLastSyncedAt(new Date().toISOString());
@@ -282,7 +327,7 @@ export function useRankFit() {
     };
   }, [showToast]);
 
-  // Debounced cloud sync on local mutations while signed in
+  // Debounced delta cloud sync on local mutations while signed in (writes only changed/deleted IDs)
   useEffect(() => {
     if (!user || cloudReadyUidRef.current !== user.uid) return undefined;
     if (skipNextCloudSyncRef.current) {
@@ -297,8 +342,13 @@ export function useRankFit() {
     if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
     setSyncStatus('syncing');
     syncTimerRef.current = window.setTimeout(async () => {
+      const targetUid = user.uid;
+      const prevSnapshot = lastSyncedStateRef.current ?? createEmptyState();
+      const nextSnapshot = stateRef.current;
       try {
-        await pushFullStateToCloud(user.uid, stateRef.current);
+        await syncDeltaToCloud(targetUid, prevSnapshot, nextSnapshot);
+        if (activeUidRef.current !== targetUid) return;
+        lastSyncedStateRef.current = nextSnapshot;
         setSyncStatus('synced');
         setLastSyncedAt(new Date().toISOString());
       } catch (err) {
@@ -448,13 +498,20 @@ export function useRankFit() {
           if (cloud.onlyDemoData) {
             suppressClearSyncRef.current = true;
             await clearCloudUserData(refreshed.uid);
-            setState(createEmptyState());
+            const empty = createEmptyState();
+            stateRef.current = empty;
+            lastSyncedStateRef.current = empty;
+            setState(empty);
           } else {
             skipNextCloudSyncRef.current = true;
+            stateRef.current = cloud.state;
+            lastSyncedStateRef.current = cloud.state;
             setState(cloud.state);
           }
         } else {
-          await pushFullStateToCloud(refreshed.uid, stateRef.current);
+          const snapshot = stateRef.current;
+          await pushFullStateToCloud(refreshed.uid, snapshot);
+          lastSyncedStateRef.current = snapshot;
         }
         cloudReadyUidRef.current = refreshed.uid;
         setSyncStatus('synced');
@@ -482,11 +539,25 @@ export function useRankFit() {
 
   const signOutUser = useCallback(async () => {
     try {
+      const uid = activeUidRef.current;
       if (syncTimerRef.current) {
         window.clearTimeout(syncTimerRef.current);
         syncTimerRef.current = null;
       }
       cloudReadyUidRef.current = null;
+      lastSyncedStateRef.current = null;
+      if (uid) {
+        clearCloudCaches(uid);
+        try {
+          window.localStorage.removeItem(storageKeyForUid(uid));
+        } catch {
+          // ignore storage errors
+        }
+      }
+      clearLegacyLocalState();
+      const empty = createEmptyState();
+      stateRef.current = empty;
+      setState(empty);
       await signOut(auth);
       showToast('Signed out.', 'neutral');
     } catch (err) {
@@ -499,7 +570,9 @@ export function useRankFit() {
     if (!user) return;
     setSyncStatus('syncing');
     try {
-      await pushFullStateToCloud(user.uid, stateRef.current);
+      const snapshot = stateRef.current;
+      await pushFullStateToCloud(user.uid, snapshot);
+      lastSyncedStateRef.current = snapshot;
       cloudReadyUidRef.current = user.uid;
       setSyncStatus('synced');
       setLastSyncedAt(new Date().toISOString());
@@ -519,48 +592,43 @@ export function useRankFit() {
         return false;
       }
       const entryDate = isValidDate(date) ? date : today();
-      const entry: WorkoutSet = {
+      const prev = stateRef.current;
+      const key = normalizeExerciseName(validation.exercise);
+      const existingMatch = [...prev.sets].reverse().find(s => normalizeExerciseName(s.ex) === key);
+      const canonicalEx = existingMatch ? existingMatch.ex : validation.exercise;
+      const canonicalEntry: WorkoutSet = {
         id: makeId('set'),
         d: entryDate,
-        ex: validation.exercise,
+        ex: canonicalEx,
         w: validation.weight,
         r: validation.reps,
       };
-      let earnedXp = 0;
-      let isPr = false;
-      let leveledUp = false;
-      let displayEx = validation.exercise;
 
-      setState(prev => {
-        const key = normalizeExerciseName(entry.ex);
-        const existingMatch = [...prev.sets].reverse().find(s => normalizeExerciseName(s.ex) === key);
-        const canonicalEx = existingMatch ? existingMatch.ex : validation.exercise;
-        displayEx = canonicalEx;
-        const canonicalEntry: WorkoutSet = {...entry, ex: canonicalEx};
+      const existingPr = personalRecords(prev.sets).find(p => normalizeExerciseName(p.ex) === key);
+      const isPr =
+        !existingPr ||
+        canonicalEntry.w > existingPr.w ||
+        (canonicalEntry.w === existingPr.w && canonicalEntry.r > existingPr.r);
 
-        const existingPr = personalRecords(prev.sets).find(p => normalizeExerciseName(p.ex) === key);
-        isPr =
-          !existingPr ||
-          canonicalEntry.w > existingPr.w ||
-          (canonicalEntry.w === existingPr.w && canonicalEntry.r > existingPr.r);
+      const prevXp = getXpProgress(prev.xpEvents, entryDate);
+      let next: RankFitState = {...prev, sets: [...prev.sets, canonicalEntry]};
+      next = awardCompletedChallengeXp(refreshChallenges(next, entryDate), entryDate);
+      next = refreshAchievements(next, entryDate);
+      const nextXp = getXpProgress(next.xpEvents, entryDate);
+      const earnedXp = nextXp.totalXp - prevXp.totalXp;
+      const leveledUp = nextXp.level > prevXp.level;
 
-        const prevXp = getXpProgress(prev.xpEvents, entryDate);
-        let next: RankFitState = {...prev, sets: [...prev.sets, canonicalEntry]};
-        next = awardCompletedChallengeXp(refreshChallenges(next, entryDate), entryDate);
-        next = refreshAchievements(next, entryDate);
-        const nextXp = getXpProgress(next.xpEvents, entryDate);
-        earnedXp = nextXp.totalXp - prevXp.totalXp;
-        leveledUp = nextXp.level > prevXp.level;
-        return next;
-      });
+      // Update ref synchronously so back-to-back calls and toasts never read stale state
+      stateRef.current = next;
+      setState(next);
 
       const loadLabel = `${formatSetLoad(validation.weight)} × ${validation.reps}`;
       if (leveledUp) {
-        showToast(`Level up! Logged ${displayEx} ${loadLabel}`, 'celebration', `+${earnedXp} XP`);
+        showToast(`Level up! Logged ${canonicalEx} ${loadLabel}`, 'celebration', `+${earnedXp} XP`);
       } else if (isPr) {
-        showToast(`New PR! ${displayEx}: ${loadLabel}`, 'celebration', earnedXp > 0 ? `+${earnedXp} XP` : undefined);
+        showToast(`New PR! ${canonicalEx}: ${loadLabel}`, 'celebration', earnedXp > 0 ? `+${earnedXp} XP` : undefined);
       } else {
-        showToast(`Logged ${displayEx}: ${loadLabel}`, earnedXp > 0 ? 'celebration' : 'success', earnedXp > 0 ? `+${earnedXp} XP` : undefined);
+        showToast(`Logged ${canonicalEx}: ${loadLabel}`, earnedXp > 0 ? 'celebration' : 'success', earnedXp > 0 ? `+${earnedXp} XP` : undefined);
       }
       return true;
     },
@@ -580,7 +648,9 @@ export function useRankFit() {
         if (idx === -1) return prev;
         const sets = [...prev.sets];
         sets[idx] = {...sets[idx], ex: validation.exercise, w: validation.weight, r: validation.reps};
-        return refreshAchievements(refreshChallenges({...prev, sets}, date), date);
+        const next = refreshAchievements(refreshChallenges({...prev, sets}, date), date);
+        stateRef.current = next;
+        return next;
       });
       showToast('Set updated.', 'success');
       return true;
@@ -590,7 +660,11 @@ export function useRankFit() {
 
   const deleteSet = useCallback(
     (id: string) => {
-      setState(prev => ({...prev, sets: prev.sets.filter(s => s.id !== id)}));
+      setState(prev => {
+        const next = {...prev, sets: prev.sets.filter(s => s.id !== id)};
+        stateRef.current = next;
+        return next;
+      });
       showToast('Set removed. Earned XP stays in your ledger.', 'neutral');
     },
     [showToast]
@@ -598,34 +672,28 @@ export function useRankFit() {
 
   const finishWorkout = useCallback(
     (label: string, date: string = today()) => {
-      let alreadyDone = false;
-      let earnedXp = 0;
-      let leveledUp = false;
-      let noSets = false;
-
-      setState(prev => {
-        const daySets = prev.sets.filter(s => s.d === date).length;
-        if (!daySets) {
-          noSets = true;
-          return prev;
-        }
-        alreadyDone = prev.xpEvents.some(e => e.id === `workout:${date}`);
-        if (alreadyDone) return prev;
-        const prevXp = getXpProgress(prev.xpEvents, date);
-        let next = awardWorkoutXp(prev, date, label || 'Workout');
-        next = awardCompletedQuestXp(next, date);
-        next = refreshAchievements(next, date);
-        const nextXp = getXpProgress(next.xpEvents, date);
-        earnedXp = nextXp.totalXp - prevXp.totalXp;
-        leveledUp = nextXp.level > prevXp.level;
-        return next;
-      });
-
-      if (noSets) {
+      const prev = stateRef.current;
+      const daySets = prev.sets.filter(s => s.d === date).length;
+      if (!daySets) {
         showToast('Log at least one set before finishing your workout.', 'error');
-      } else if (alreadyDone) {
+        return;
+      }
+      if (prev.xpEvents.some(e => e.id === `workout:${date}`)) {
         showToast("Today's workout is already complete.", 'neutral');
-      } else if (leveledUp) {
+        return;
+      }
+      const prevXp = getXpProgress(prev.xpEvents, date);
+      let next = awardWorkoutXp(prev, date, label || 'Workout');
+      next = awardCompletedQuestXp(next, date);
+      next = refreshAchievements(next, date);
+      const nextXp = getXpProgress(next.xpEvents, date);
+      const earnedXp = nextXp.totalXp - prevXp.totalXp;
+      const leveledUp = nextXp.level > prevXp.level;
+
+      stateRef.current = next;
+      setState(next);
+
+      if (leveledUp) {
         showToast('Workout complete — you leveled up!', 'celebration', `+${earnedXp} XP`);
       } else {
         showToast('Workout complete! Nice work.', 'celebration', `+${earnedXp} XP`);
@@ -643,16 +711,15 @@ export function useRankFit() {
       }
       const targetDate = isValidDate(date) ? date : today();
       const entry: MealEntry = {...normalized.meal, id: makeId('meal'), d: targetDate};
-      let earnedXp = 0;
+      const prev = stateRef.current;
+      const prevXp = getXpProgress(prev.xpEvents, targetDate);
+      let next: RankFitState = {...prev, meals: [...prev.meals, entry]};
+      next = refreshAchievements(awardNutritionLoggingXp(next, targetDate), targetDate);
+      const nextXp = getXpProgress(next.xpEvents, targetDate);
+      const earnedXp = nextXp.totalXp - prevXp.totalXp;
 
-      setState(prev => {
-        const prevXp = getXpProgress(prev.xpEvents, targetDate);
-        let next: RankFitState = {...prev, meals: [...prev.meals, entry]};
-        next = refreshAchievements(awardNutritionLoggingXp(next, targetDate), targetDate);
-        const nextXp = getXpProgress(next.xpEvents, targetDate);
-        earnedXp = nextXp.totalXp - prevXp.totalXp;
-        return next;
-      });
+      stateRef.current = next;
+      setState(next);
 
       showToast(
         `Added ${entry.name} (${Math.round(entry.kcal)} kcal).`,
@@ -739,31 +806,40 @@ export function useRankFit() {
 
   const logStepsForDate = useCallback(
     (stepsInput: string | number, date: string = today(), source: StepRecord['source'] = 'browser-log') => {
+      const currentDate = today();
+      if (!isValidDate(date) || date > currentDate) {
+        showToast('You can only log steps for today or earlier.', 'error');
+        return false;
+      }
       const steps = typeof stepsInput === 'number' ? stepsInput : Number(String(stepsInput).trim());
       if (!Number.isSafeInteger(steps) || steps < 0) {
         showToast('Steps must be a whole number (0 or higher).', 'error');
         return false;
       }
-      let earnedXp = 0;
-      setState(prev => {
-        const prevXp = getXpProgress(prev.xpEvents, date);
-        const rec: StepRecord = {
-          date,
-          steps,
-          goalAtSync: prev.stepGoal,
-          source,
-          syncedAt: new Date().toISOString(),
-          rewardEligible: true,
-        };
-        const stepDays = mergeStepRecords(prev.stepDays, [rec], prev.stepGoal);
-        let next: RankFitState = {...prev, stepDays, stepTrackingStartedOn: prev.stepTrackingStartedOn || date};
+      const rewardEligible = source === 'health-connect';
+      const prev = stateRef.current;
+      const prevXp = getXpProgress(prev.xpEvents, date);
+      const rec: StepRecord = {
+        date,
+        steps,
+        goalAtSync: prev.stepGoal,
+        source,
+        syncedAt: new Date().toISOString(),
+        rewardEligible,
+      };
+      const stepDays = mergeStepRecords(prev.stepDays, [rec], prev.stepGoal);
+      let next: RankFitState = {...prev, stepDays, stepTrackingStartedOn: prev.stepTrackingStartedOn || date};
+      if (rewardEligible) {
         next = awardStepMilestoneXp(next, [rec], date);
         next = awardCompletedQuestXp(next, date);
         next = refreshAchievements(next, date);
-        const nextXp = getXpProgress(next.xpEvents, date);
-        earnedXp = nextXp.totalXp - prevXp.totalXp;
-        return next;
-      });
+      }
+      const nextXp = getXpProgress(next.xpEvents, date);
+      const earnedXp = nextXp.totalXp - prevXp.totalXp;
+
+      stateRef.current = next;
+      setState(next);
+
       showToast(
         `Saved ${steps.toLocaleString()} steps for ${date}.`,
         earnedXp > 0 ? 'celebration' : 'success',
@@ -781,10 +857,23 @@ export function useRankFit() {
       if (!Array.isArray(rawRecords) || rawRecords.length === 0) return 0;
       const nowIso = new Date().toISOString();
       const asOfDate = today();
-      const prevState = stateRef.current;
-      const validRecords: StepRecord[] = rawRecords
-        .filter(r => r && isValidDate(String(r.date || '')) && Number.isFinite(Number(r.steps)) && Number(r.steps) >= 0)
-        .map(r => ({
+      const sanitized = rawRecords.filter(
+        r =>
+          r &&
+          isValidDate(String(r.date || '')) &&
+          String(r.date) <= asOfDate &&
+          Number.isFinite(Number(r.steps)) &&
+          Number(r.steps) >= 0
+      );
+      if (sanitized.length === 0) return 0;
+
+      let earnedXp = 0;
+      let stepsChanged = false;
+      let validCount = 0;
+      let todaySteps: number | null = null;
+
+      setState(prevState => {
+        const validRecords: StepRecord[] = sanitized.map(r => ({
           date: String(r.date),
           steps: Math.round(Number(r.steps)),
           goalAtSync: validateStepGoal(r.goalAtSync ?? prevState.stepGoal) || prevState.stepGoal,
@@ -792,54 +881,56 @@ export function useRankFit() {
           syncedAt: typeof r.syncedAt === 'string' && r.syncedAt ? r.syncedAt : nowIso,
           rewardEligible: r.rewardEligible !== false,
         }));
-      if (validRecords.length === 0) return 0;
+        validCount = validRecords.length;
+        const todayRec = validRecords.find(r => r.date === asOfDate);
+        todaySteps = todayRec ? todayRec.steps : null;
 
-      const prevXp = getXpProgress(prevState.xpEvents, asOfDate);
-      const stepDays = mergeStepRecords(prevState.stepDays, validRecords, prevState.stepGoal);
-      const earliestDate = validRecords.map(r => r.date).sort()[0];
-      const nextStartedOn = prevState.stepTrackingStartedOn || earliestDate;
+        const prevXp = getXpProgress(prevState.xpEvents, asOfDate);
+        const stepDays = mergeStepRecords(prevState.stepDays, validRecords, prevState.stepGoal);
+        const earliestDate = validRecords.map(r => r.date).sort()[0];
+        const nextStartedOn = prevState.stepTrackingStartedOn || earliestDate;
 
-      const prevByDate = new Map(prevState.stepDays.map(d => [d.date, d]));
-      const stepsChanged =
-        nextStartedOn !== prevState.stepTrackingStartedOn ||
-        stepDays.length !== prevState.stepDays.length ||
-        stepDays.some(d => {
-          const prev = prevByDate.get(d.date);
-          return !prev || prev.steps !== d.steps || prev.source !== d.source;
-        });
+        const prevByDate = new Map(prevState.stepDays.map(d => [d.date, d]));
+        stepsChanged =
+          nextStartedOn !== prevState.stepTrackingStartedOn ||
+          stepDays.length !== prevState.stepDays.length ||
+          stepDays.some(d => {
+            const prev = prevByDate.get(d.date);
+            return !prev || prev.steps !== d.steps || prev.source !== d.source;
+          });
 
-      let next: RankFitState = {
-        ...prevState,
-        stepDays,
-        stepTrackingStartedOn: nextStartedOn,
-      };
-      next = awardStepMilestoneXp(next, validRecords, asOfDate);
-      next = awardCompletedQuestXp(next, asOfDate);
-      next = refreshAchievements(next, asOfDate);
-      const nextXp = getXpProgress(next.xpEvents, asOfDate);
-      const earnedXp = Math.max(0, nextXp.totalXp - prevXp.totalXp);
+        let next: RankFitState = {
+          ...prevState,
+          stepDays,
+          stepTrackingStartedOn: nextStartedOn,
+        };
+        next = awardStepMilestoneXp(next, validRecords, asOfDate);
+        next = awardCompletedQuestXp(next, asOfDate);
+        next = refreshAchievements(next, asOfDate);
+        const nextXp = getXpProgress(next.xpEvents, asOfDate);
+        earnedXp = Math.max(0, nextXp.totalXp - prevXp.totalXp);
 
-      if (!stepsChanged && earnedXp === 0) {
-        return 0;
-      }
-
-      stateRef.current = next;
-      setState(next);
+        if (!stepsChanged && earnedXp === 0) {
+          return prevState;
+        }
+        stateRef.current = next;
+        return next;
+      });
 
       if (earnedXp > 0) {
-        const todayRec = validRecords.find(r => r.date === asOfDate);
-        const summary = todayRec
-          ? `Steps updated: ${todayRec.steps.toLocaleString()} today.`
-          : `Synced ${validRecords.length} day${validRecords.length === 1 ? '' : 's'} of steps.`;
+        const summary =
+          todaySteps !== null
+            ? `Steps updated: ${(todaySteps as number).toLocaleString()} today.`
+            : `Synced ${validCount} day${validCount === 1 ? '' : 's'} of steps.`;
         showToast(summary, 'celebration', `+${earnedXp} XP`);
-      } else if (!opts?.silent) {
-        const todayRec = validRecords.find(r => r.date === asOfDate);
-        const summary = todayRec
-          ? `Health Connect synced: ${todayRec.steps.toLocaleString()} steps today.`
-          : `Health Connect synced ${validRecords.length} day${validRecords.length === 1 ? '' : 's'} of steps.`;
+      } else if (!opts?.silent && stepsChanged) {
+        const summary =
+          todaySteps !== null
+            ? `Health Connect synced: ${(todaySteps as number).toLocaleString()} steps today.`
+            : `Health Connect synced ${validCount} day${validCount === 1 ? '' : 's'} of steps.`;
         showToast(summary, 'success');
       }
-      return validRecords.length;
+      return validCount;
     },
     [showToast]
   );
@@ -1003,17 +1094,26 @@ export function useRankFit() {
           setSyncStatus('error');
         });
     }
-    setState(createEmptyState());
+    const empty = createEmptyState();
+    stateRef.current = empty;
+    lastSyncedStateRef.current = empty;
+    setState(empty);
     showToast('Cleared all saved entries.', 'neutral');
   }, [user, showToast]);
 
   const executeVoicePlan = useCallback(
     (plan: VoicePlan, date: string = today()): VoiceExecutionResult => {
-      const result = applyVoicePlanToState(stateRef.current, plan, date);
-      if (result.nextState !== stateRef.current) {
-        stateRef.current = result.nextState;
-        setState(result.nextState);
-      }
+      let result = applyVoicePlanToState(stateRef.current, plan, date);
+      setState(prev => {
+        // Re-apply against the latest committed React state so concurrent set logs are never overwritten
+        const latest = applyVoicePlanToState(prev, plan, date);
+        result = latest;
+        if (latest.nextState !== prev) {
+          stateRef.current = latest.nextState;
+          return latest.nextState;
+        }
+        return prev;
+      });
       if (result.appliedLabels.length > 0) {
         const badge = result.xpEarned > 0 ? `+${result.xpEarned} XP` : undefined;
         const msg = result.leveledUp

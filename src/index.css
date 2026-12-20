@@ -10,16 +10,16 @@
   --color-surface-muted: #ECEAE1;
   --color-line: #E0DDD2;
   --color-ink: #141916;
-  --color-ink-muted: #58605B;
-  --color-ink-subtle: #6E7771;
+  --color-ink-muted: #48504B;
+  --color-ink-subtle: #525B55;
 
   --color-volt: #C8F135;
   --color-volt-hover: #BCE526;
   --color-volt-soft: #ECF8BF;
-  --color-coral: #E8542F;
-  --color-emerald: #128F5B;
-  --color-cobalt: #2764DF;
-  --color-plum: #7353E8;
+  --color-coral: #B83516;
+  --color-emerald: #0B6E44;
+  --color-cobalt: #1F54C2;
+  --color-plum: #5F3FD4;
 }
 
 @layer base {
