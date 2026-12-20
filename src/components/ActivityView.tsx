@@ -93,14 +93,14 @@ export function ActivityView({
 
       {/* Main Step Gauge + Quick Add */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        <div className="lg:col-span-7 rounded-2xl bg-ink text-white p-6 flex flex-col sm:flex-row sm:items-center gap-6">
+        <div className="rf-hero lg:col-span-7 rounded-2xl bg-ink text-white p-6 flex flex-col sm:flex-row sm:items-center gap-6">
           <ProgressRing
             value={stats.today ?? 0}
             max={state.stepGoal}
             size={146}
             strokeWidth={12}
-            color="#C8F135"
-            trackColor="rgba(255,255,255,0.14)"
+            color="var(--rf-ring-primary, #C8F135)"
+            trackColor="var(--rf-hero-ring-track, rgba(255,255,255,0.16))"
           >
             <Footprints className="w-5 h-5 text-volt mb-2" />
             <span className="font-display text-2xl font-extrabold text-white tabular-nums leading-none">
@@ -230,15 +230,15 @@ export function ActivityView({
           title="Daily steps"
           subtitle="Last 7 calendar days"
           data={stats.dailySeries.map(d => ({label: d.date.slice(5), value: d.value}))}
-          color="#2764DF"
-          accentColor="#C8F135"
+          color="var(--rf-ring-steps, #2764DF)"
+          accentColor="var(--rf-chart-accent, #C8F135)"
         />
         <InteractiveBarChart
           title="Weekly steps"
           subtitle="Last 6 weeks · recorded days only"
           data={stats.weeklySeries.map(w => ({label: w.label, value: w.value}))}
-          color="#128F5B"
-          accentColor="#C8F135"
+          color="var(--rf-ring-fuel, #128F5B)"
+          accentColor="var(--rf-chart-accent, #C8F135)"
         />
       </div>
 
@@ -257,7 +257,12 @@ export function ActivityView({
               <div className="h-3 rounded-full bg-canvas overflow-hidden">
                 <div
                   className="h-full rounded-full transition-all duration-300"
-                  style={{width: `${challengePct}%`, backgroundColor: challenge.status === 'complete' ? '#128F5B' : '#2764DF'}}
+                  style={{
+                    width: `${challengePct}%`,
+                    backgroundColor: challenge.status === 'complete'
+                      ? 'var(--rf-ring-fuel, #128F5B)'
+                      : 'var(--rf-ring-steps, #2764DF)',
+                  }}
                 />
               </div>
               <p className="text-xs font-mono text-ink-muted tabular-nums">

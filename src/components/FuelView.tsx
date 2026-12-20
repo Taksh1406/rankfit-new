@@ -306,7 +306,7 @@ export function FuelView({
               max={activeTargets.calories}
               size={122}
               strokeWidth={11}
-              color="#E8542F"
+              color="var(--rf-ring-workout, #E8542F)"
             >
               <span className="font-display text-2xl font-extrabold text-ink tabular-nums leading-none">
                 {summary.calories === null ? '—' : Math.round(summary.calories).toLocaleString()}
@@ -318,10 +318,10 @@ export function FuelView({
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 flex-1">
               {[
-                {label: 'Protein', key: 'protein' as const, color: '#128F5B'},
-                {label: 'Carbs', key: 'carbohydrates' as const, color: '#2764DF'},
-                {label: 'Fat', key: 'fat' as const, color: '#7353E8'},
-                {label: 'Fiber', key: 'fiber' as const, color: '#141916'},
+                {label: 'Protein', key: 'protein' as const, color: 'var(--rf-ring-fuel, #128F5B)'},
+                {label: 'Carbs', key: 'carbohydrates' as const, color: 'var(--rf-ring-steps, #2764DF)'},
+                {label: 'Fat', key: 'fat' as const, color: 'var(--rf-chart-purple, #7353E8)'},
+                {label: 'Fiber', key: 'fiber' as const, color: 'var(--rf-chart-bar, #141916)'},
               ].map(({label, key, color}) => {
                 const n = summary.nutrients[key];
                 const pct = n.value !== null ? Math.min(100, (n.value / activeTargets[key]) * 100) : 0;
@@ -839,15 +839,16 @@ export function FuelView({
             subtitle="Average kcal per logged day"
             data={analytics.series.map(s => ({label: s.label, value: s.calories}))}
             unit="kcal"
-            accentColor="#E8542F"
+            color="var(--rf-chart-bar, #141916)"
+            accentColor="var(--rf-ring-workout, #E8542F)"
           />
           <InteractiveBarChart
             title="Protein trend"
             subtitle="Average grams per complete protein day"
             data={analytics.series.map(s => ({label: s.label, value: s.protein}))}
             unit="g"
-            color="#128F5B"
-            accentColor="#C8F135"
+            color="var(--rf-ring-fuel, #128F5B)"
+            accentColor="var(--rf-chart-accent, #C8F135)"
           />
         </div>
       </section>

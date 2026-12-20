@@ -171,9 +171,9 @@ export function ProfileDrawer({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-[440px] h-full bg-canvas border-l border-line shadow-2xl flex flex-col animate-rf-drawer pt-safe pb-safe">
+      <div className="rf-drawer w-full max-w-[440px] h-full bg-canvas border-l border-line shadow-2xl flex flex-col animate-rf-drawer pt-safe pb-safe">
         {/* Sticky Drawer Header */}
-        <div className="px-5 py-4 bg-surface border-b border-line flex items-center justify-between gap-3 shrink-0">
+        <div className="rf-drawer-header px-5 py-4 bg-surface border-b border-line flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             {user.photoURL ? (
               <img

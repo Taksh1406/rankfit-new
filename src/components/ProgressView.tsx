@@ -23,7 +23,7 @@ import {
   WEEKDAYS,
   XP_PER_LEVEL,
 } from '../utils/rankfitLogic';
-import {InteractiveBarChart, ProgressRing} from './SvgCharts';
+import {InteractiveBarChart, ProgressRing, TrendLineChart} from './SvgCharts';
 
 const HISTORY_DATES_PER_PAGE = 6;
 
@@ -120,15 +120,15 @@ export function ProgressView({
   return (
     <div className="space-y-6 animate-rf-view">
       {/* Level & Trophy Header */}
-      <section className="rounded-3xl bg-ink text-white p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
+      <section className="rf-hero rounded-3xl bg-ink text-white p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div className="flex items-center gap-5">
           <ProgressRing
             value={unified.overall.levelProgress}
             max={XP_PER_LEVEL}
             size={104}
             strokeWidth={10}
-            color="#C8F135"
-            trackColor="rgba(255,255,255,0.16)"
+            color="var(--rf-ring-primary, #C8F135)"
+            trackColor="var(--rf-hero-ring-track, rgba(255,255,255,0.18))"
           >
             <span className="text-[10px] text-white/70 font-medium">Level</span>
             <span className="font-display text-3xl font-extrabold text-volt leading-none tabular-nums">
@@ -265,15 +265,16 @@ export function ProgressView({
             subtitle="Weight × reps per bucket"
             data={series.map(s => ({label: s.label, value: s.externalLoadVolume}))}
             unit="kg"
-            accentColor="#C8F135"
+            color="var(--rf-chart-bar, #141916)"
+            accentColor="var(--rf-chart-accent, #C8F135)"
           />
           <InteractiveBarChart
             title="Muscle-group volume"
             subtitle="Primary mapped muscle group"
             data={muscleDist.map(m => ({label: m.muscleGroup, value: m.externalLoadVolume}))}
             unit="kg"
-            color="#7353E8"
-            accentColor="#C8F135"
+            color="var(--rf-chart-purple, #5F3FD4)"
+            accentColor="var(--rf-chart-accent, #C8F135)"
           />
         </div>
 
@@ -297,13 +298,13 @@ export function ProgressView({
               ))}
             </div>
             {progression && (
-              <InteractiveBarChart
+              <TrendLineChart
                 title={`Estimated 1RM · ${activeEx}`}
                 subtitle="Epley formula from sets of 1–12 reps"
                 data={progression.estimatedOneRepMaxTrend.map(pt => ({label: pt.label, value: pt.estimate}))}
                 unit="kg"
-                color="#2764DF"
-                accentColor="#C8F135"
+                strokeColor="var(--rf-ring-steps, #1F54C2)"
+                accentColor="var(--rf-chart-accent, #C8F135)"
               />
             )}
           </div>
@@ -356,12 +357,12 @@ export function ProgressView({
                   const selected = selectedCalDate === day.date;
                   const cls =
                     day.status === 'completed'
-                      ? 'bg-emerald text-white font-bold'
+                      ? 'bg-emerald text-white font-bold rf-cal-done'
                       : day.status === 'planned'
-                        ? 'bg-volt-soft text-ink font-semibold'
+                        ? 'bg-volt-soft text-ink font-semibold rf-cal-planned'
                         : day.status === 'missed'
-                          ? 'bg-[#FFF0EC] text-coral font-medium'
-                          : 'bg-canvas text-ink-muted';
+                          ? 'bg-[#FFF0EC] text-coral font-medium rf-cal-missed'
+                          : 'bg-canvas text-ink-muted rf-cal-rest';
                   return (
                     <button
                       key={day.date}

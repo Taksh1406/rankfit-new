@@ -243,7 +243,7 @@ export function HomeView({
   return (
     <div className="space-y-6 animate-rf-view">
       {/* Hero Momentum Banner */}
-      <section className="relative rounded-3xl overflow-hidden bg-ink text-white min-h-[228px] flex flex-col justify-between p-6 sm:p-8">
+      <section className="rf-hero relative rounded-3xl overflow-hidden bg-ink text-white min-h-[228px] flex flex-col justify-between p-6 sm:p-8">
         {!heroImgFailed && (
           <img
             src={HERO_GYM_IMAGE}
@@ -294,8 +294,8 @@ export function HomeView({
               max={XP_PER_LEVEL}
               size={112}
               strokeWidth={10}
-              color="#C8F135"
-              trackColor="rgba(255,255,255,0.16)"
+              color="var(--rf-ring-primary, #C8F135)"
+              trackColor="var(--rf-hero-ring-track, rgba(255,255,255,0.18))"
             >
               <span className="text-[11px] text-white/70 font-medium">Level</span>
               <span className="font-display text-3xl font-extrabold text-volt leading-none tabular-nums">
@@ -370,14 +370,14 @@ export function HomeView({
         <button
           type="button"
           onClick={() => onNavigate('train')}
-          className="text-left rounded-2xl bg-surface border border-line p-5 hover:border-ink/35 transition-colors flex items-center gap-4 group"
+          className="rf-focus-card rf-focus-workout text-left rounded-2xl bg-surface border border-line p-5 hover:border-ink/35 transition-colors flex items-center gap-4 group"
         >
           <ProgressRing
             value={todayCompleted ? 100 : Math.min(todaySets * 25, 95)}
             max={100}
             size={78}
             strokeWidth={8}
-            color="#E8542F"
+            color="var(--rf-ring-workout, #E8542F)"
           >
             <Dumbbell className="w-5 h-5 text-coral" />
           </ProgressRing>
@@ -396,14 +396,14 @@ export function HomeView({
         <button
           type="button"
           onClick={() => onNavigate('activity')}
-          className="text-left rounded-2xl bg-surface border border-line p-5 hover:border-ink/35 transition-colors flex items-center gap-4 group"
+          className="rf-focus-card rf-focus-steps text-left rounded-2xl bg-surface border border-line p-5 hover:border-ink/35 transition-colors flex items-center gap-4 group"
         >
           <ProgressRing
             value={steps.today ?? 0}
             max={state.stepGoal}
             size={78}
             strokeWidth={8}
-            color="#2764DF"
+            color="var(--rf-ring-steps, #2764DF)"
           >
             <Footprints className="w-5 h-5 text-cobalt" />
           </ProgressRing>
@@ -424,14 +424,14 @@ export function HomeView({
         <button
           type="button"
           onClick={() => onNavigate('fuel')}
-          className="text-left rounded-2xl bg-surface border border-line p-5 hover:border-ink/35 transition-colors flex items-center gap-4 group"
+          className="rf-focus-card rf-focus-fuel text-left rounded-2xl bg-surface border border-line p-5 hover:border-ink/35 transition-colors flex items-center gap-4 group"
         >
           <ProgressRing
             value={nutrition.calories ?? 0}
             max={targets.calories}
             size={78}
             strokeWidth={8}
-            color="#128F5B"
+            color="var(--rf-ring-fuel, #128F5B)"
           >
             <Utensils className="w-5 h-5 text-emerald" />
           </ProgressRing>
@@ -582,7 +582,12 @@ export function HomeView({
                         <div className="h-2 rounded-full bg-canvas overflow-hidden">
                           <div
                             className="h-full rounded-full transition-all duration-300"
-                            style={{width: `${pct}%`, backgroundColor: q.status === 'complete' ? '#128F5B' : '#141916'}}
+                            style={{
+                              width: `${pct}%`,
+                              backgroundColor: q.status === 'complete'
+                                ? 'var(--rf-ring-fuel, #128F5B)'
+                                : 'var(--rf-chart-bar, #141916)',
+                            }}
                           />
                         </div>
                         <p className="text-xs text-ink-subtle tabular-nums">

@@ -517,7 +517,7 @@ export function TrainView({
 
         {/* Right column: Rest Timer + PR Board */}
         <div className="lg:col-span-5 space-y-5">
-          <div className="rounded-2xl bg-surface border border-line p-5">
+          <div className="rf-timer-card rounded-2xl bg-surface border border-line p-5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Timer className="w-4 h-4 text-ink" />
@@ -545,7 +545,7 @@ export function TrainView({
             </div>
             <div className="flex items-center justify-between mt-4">
               <div>
-                <div className={`font-display text-4xl font-extrabold tabular-nums tracking-tight ${restLeft === 0 ? 'text-emerald' : 'text-ink'}`}>
+                <div className={`rf-timer-readout font-display text-4xl font-extrabold tabular-nums tracking-tight ${restLeft === 0 ? 'text-emerald' : 'text-ink'}`}>
                   {formatTimer(restLeft)}
                 </div>
                 <p className="text-xs text-ink-subtle mt-0.5">
@@ -569,7 +569,7 @@ export function TrainView({
                     }
                   }}
                   aria-label={restRunning ? 'Pause rest timer' : 'Start rest timer'}
-                  className="h-11 w-11 rounded-xl bg-ink text-volt flex items-center justify-center hover:bg-ink/90 transition-colors"
+                  className="rf-timer-btn h-11 w-11 rounded-xl bg-ink text-volt flex items-center justify-center hover:bg-ink/90 transition-colors"
                 >
                   {restRunning ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
                 </button>
@@ -581,7 +581,7 @@ export function TrainView({
                     setRestLeft(restPreset);
                   }}
                   aria-label="Reset rest timer"
-                  className="h-11 w-11 rounded-xl bg-canvas border border-line text-ink flex items-center justify-center hover:bg-surface-muted transition-colors"
+                  className="rf-timer-reset h-11 w-11 rounded-xl bg-canvas border border-line text-ink flex items-center justify-center hover:bg-surface-muted transition-colors"
                 >
                   <RotateCcw className="w-4 h-4" />
                 </button>

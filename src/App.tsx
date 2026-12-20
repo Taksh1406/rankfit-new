@@ -299,7 +299,7 @@ export default function App() {
     <div className="min-h-screen bg-canvas text-ink flex flex-col lg:flex-row relative">
       {isSpatial && <SpatialBackdrop activeTab={activeTab} profileOpen={profileOpen} />}
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-[248px] lg:shrink-0 lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto gap-5 bg-surface border-r border-line p-5 justify-between relative z-20">
+      <aside className="rf-sidebar hidden lg:flex lg:flex-col lg:w-[248px] lg:shrink-0 lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto gap-5 bg-surface border-r border-line p-5 justify-between relative z-20">
         <div className="space-y-6">
           <div className="flex items-center justify-between gap-2">
             <button
@@ -322,7 +322,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => navigate('progress')}
-            className="w-full text-left rounded-2xl bg-ink text-white p-4 hover:bg-ink/95 transition-colors"
+            className="rf-xp-widget w-full text-left rounded-2xl bg-ink text-white p-4 hover:bg-ink/95 transition-colors"
           >
             <div className="flex items-baseline justify-between gap-2">
               <span className="font-display text-lg font-extrabold text-volt">Level {xp.level}</span>
@@ -345,8 +345,8 @@ export default function App() {
                   type="button"
                   onClick={() => navigate(key)}
                   aria-current={active ? 'page' : undefined}
-                  className={`w-full h-11 px-3.5 rounded-xl flex items-center gap-3 text-sm font-semibold transition-all whitespace-nowrap ${
-                    active ? 'bg-volt text-ink' : 'text-ink-muted hover:text-ink hover:bg-canvas'
+                  className={`rf-nav-item w-full h-11 px-3.5 rounded-xl flex items-center gap-3 text-sm font-semibold transition-all whitespace-nowrap ${
+                    active ? 'bg-volt text-ink rf-nav-active' : 'text-ink-muted hover:text-ink hover:bg-canvas'
                   }`}
                 >
                   <Icon className="w-4 h-4 shrink-0" />
@@ -405,7 +405,7 @@ export default function App() {
       </aside>
 
       {/* Mobile Compact Header with Safe Area Top Inset */}
-      <header className="lg:hidden sticky top-0 z-30 h-header-safe pt-safe bg-surface/95 backdrop-blur-md border-b border-line px-4 flex items-center justify-between gap-3">
+      <header className="rf-header lg:hidden sticky top-0 z-30 h-header-safe pt-safe bg-surface/95 backdrop-blur-md border-b border-line px-4 flex items-center justify-between gap-3">
         <button
           type="button"
           onClick={() => navigate('home')}
@@ -431,7 +431,7 @@ export default function App() {
 
       {/* Main Content */}
       <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-10 py-6 lg:py-8 pb-28 lg:pb-12 relative z-10">
-        <div className="max-w-[1120px] mx-auto" key={isSpatial ? activeTab : undefined}>
+        <div className="max-w-[1120px] mx-auto" key={`${prefs.previewTheme}-${activeTab}`}>
           {activeTab === 'home' && (
             <HomeView
               state={rf.state}
@@ -490,7 +490,7 @@ export default function App() {
       {/* Mobile Bottom Tab Bar (5 tabs normally; 6 tabs incl. Profile in Spatial UI) */}
       <nav
         aria-label="Mobile navigation"
-        className={`lg:hidden fixed bottom-0 left-0 right-0 z-30 h-nav-safe pb-safe bg-surface/95 backdrop-blur-md border-t border-line grid gap-1 px-2 ${
+        className={`rf-mobile-nav lg:hidden fixed bottom-0 left-0 right-0 z-30 h-nav-safe pb-safe bg-surface/95 backdrop-blur-md border-t border-line grid gap-1 px-2 ${
           isSpatial ? 'grid-cols-6' : 'grid-cols-5'
         }`}
       >
@@ -502,8 +502,8 @@ export default function App() {
               type="button"
               onClick={() => navigate(key)}
               aria-current={active ? 'page' : undefined}
-              className={`flex flex-col items-center justify-center gap-0.5 rounded-xl my-1.5 min-h-[44px] transition-all ${
-                active ? 'bg-volt text-ink font-bold' : 'text-ink-subtle'
+              className={`rf-mobile-tab flex flex-col items-center justify-center gap-0.5 rounded-xl my-1.5 min-h-[44px] transition-all ${
+                active ? 'bg-volt text-ink font-bold rf-tab-active' : 'text-ink-subtle'
               }`}
             >
               <Icon className="w-4 h-4 shrink-0" />
@@ -516,8 +516,8 @@ export default function App() {
             type="button"
             onClick={() => navigate('profile')}
             aria-current={profileOpen ? 'page' : undefined}
-            className={`flex flex-col items-center justify-center gap-0.5 rounded-xl my-1.5 min-h-[44px] transition-all ${
-              profileOpen ? 'bg-volt text-ink font-bold' : 'text-ink-subtle'
+            className={`rf-mobile-tab flex flex-col items-center justify-center gap-0.5 rounded-xl my-1.5 min-h-[44px] transition-all ${
+              profileOpen ? 'bg-volt text-ink font-bold rf-tab-active' : 'text-ink-subtle'
             }`}
           >
             <User className="w-4 h-4 shrink-0" />
